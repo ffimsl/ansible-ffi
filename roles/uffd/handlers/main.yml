@@ -5,12 +5,6 @@
     state: restarted
     enabled: true
 
-- name: Restart caddy
-  systemd:
-    name: caddy
-    state: restarted
-    enabled: true
-
 - name: Restart nginx
   systemd:
     name: nginx

@@ -1,0 +1,16 @@
+---
+- name: Merge caddy config with defaults
+  set_fact:
+    _caddy: "{{ caddy_defaults | combine(caddy | default({}), recursive=True) }}"
+
+- name: Check caddy config
+  assert:
+    that:
+      - (caddy | default({})) is mapping
+      - (caddy | default({})).keys() | list | difference(caddy_defaults.keys() | list) | length == 0
+      - _caddy.domains is sequence and _caddy.domains is not string
+    fail_msg: >-
+      Ungültige Konfiguration in caddy.
+      Unbekannte Keys: {{ (caddy | default({})).keys() | list | difference(caddy_defaults.keys() | list) }}.
+      Erlaubte Keys: {{ caddy_defaults.keys() | list | sort }}.
+    quiet: yes

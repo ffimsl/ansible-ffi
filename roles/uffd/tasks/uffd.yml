@@ -1,4 +1,9 @@
 ---
+# Caddy (Repository, Caddyfile mit import sites.d) kommt aus der caddy-Rolle.
+# import_role statt include_role, damit die Tasks die Tags der uffd-Rolle erben.
+- import_role:
+    name: caddy
+
 - name: Add CCCV repository key
   shell: |
     curl -s https://packages.cccv.de/docs/cccv-archive-key.gpg | gpg --dearmor -o /usr/share/keyrings/cccv.gpg
@@ -10,24 +15,12 @@
     repo: "deb [signed-by=/usr/share/keyrings/cccv.gpg, arch=all] https://packages.cccv.de/uffd {{ ansible_distribution_release }} main"
     filename: cccv
 
-- name: Add Caddy repository key
-  shell: |
-    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-  args:
-    creates: /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-
-- name: Add Caddy repository to sources list
-  apt_repository:
-    repo: "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
-    filename: caddy
-
 - name: Install UFFD and dependencies
   apt:
     name:
       - uffd
       - python3-pymysql
       - mariadb-server
-      - caddy
     state: present
     update_cache: yes
 
@@ -89,11 +82,11 @@
     --mail '{{ uffd.admin_email }}' --displayname '{{ uffd.admin_displayname }}' --add-role 'uffd_admin'
   when: mysql_db_result.changed
 
-- name: create Caddyfile
+- name: create caddy site
   template:
-    src: Caddyfile.j2
-    dest: /etc/caddy/Caddyfile
+    src: uffd.caddy.j2
+    dest: "{{ _caddy.sites_dir }}/uffd.caddy"
     owner: root
     group: root
     mode: '0644'
-  notify: Restart caddy
+  notify: reload caddy

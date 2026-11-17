@@ -1,0 +1,16 @@
+---
+# Nutzer setzen nur die zu ändernden Keys in "caddy" (host_vars/group_vars).
+# Gemergt wird in tasks/config.yml nach "_caddy".
+# "caddy" wird hier bewusst nicht vorbelegt: common.yml bindet die Rolle nur ein,
+# wenn "caddy" für den Host gesetzt ist.
+
+caddy_defaults:
+  # Verzeichnis mit einer Datei pro Site, wird im Caddyfile importiert.
+  # Andere Rollen (uffd, media-mirror, mon_proxy) legen ihre Sites hier ab.
+  sites_dir: /etc/caddy/sites.d
+
+  # Sites direkt aus host_vars, landen in <sites_dir>/domains.caddy
+  #  - name: wiki.ffi.ms
+  #    config: |
+  #      reverse_proxy /* http://127.0.0.1:8080
+  domains: []

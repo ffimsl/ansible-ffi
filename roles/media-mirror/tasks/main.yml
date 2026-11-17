@@ -3,7 +3,6 @@
   apt:
     name:
       - rsync
-      - caddy
     state: present
     update_cache: yes
 
@@ -33,8 +32,9 @@
 
 - name: Configure Caddy
   copy:
-    dest: /etc/caddy/Caddyfile
+    dest: "{{ _caddy.sites_dir }}/media-mirror.caddy"
     content: |
+      # {{ ansible_managed }}
       {{ mirror.dns }} {
           root * {{ mirror.root }}
           file_server browse
@@ -42,10 +42,4 @@
     owner: root
     group: root
     mode: '0644'
-  notify: Reload Caddy
-
-- name: Ensure Caddy is enabled and running
-  systemd:
-    name: caddy
-    enabled: yes
-    state: started
+  notify: reload caddy

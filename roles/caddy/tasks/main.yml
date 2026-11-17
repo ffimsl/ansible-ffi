@@ -1,4 +1,5 @@
 ---
-# include caddy tasks only if caddy variable is set 
-- include_tasks: caddy.yml
-  when: caddy|default(false) != false
+- import_tasks: config.yml
+  tags: always
+
+- import_tasks: install.yml

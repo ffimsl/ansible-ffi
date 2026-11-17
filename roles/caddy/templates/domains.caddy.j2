@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+{% for domain in _caddy.domains %}
+{{ domain.name }} {
+	{{ domain.config }}
+}
+{% endfor %}

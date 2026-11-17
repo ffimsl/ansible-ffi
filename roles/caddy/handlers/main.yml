@@ -1,6 +1,14 @@
 ---
-- name: Restart caddy
-  systemd:
+# "reloaded" startet caddy auch, falls es noch nicht läuft.
+# Bei einer fehlerhaften Konfiguration behält caddy die alte.
+- name: reload caddy
+  service:
+    name: caddy
+    state: reloaded
+  when: not ansible_check_mode
+
+- name: restart caddy
+  service:
     name: caddy
     state: restarted
-    enabled: true
+  when: not ansible_check_mode

@@ -1,0 +1,54 @@
+---
+# Offizielles Caddy-Repository: Debian liefert eine zu alte Version (u.a. kein "basic_auth").
+# Keyring-Pfad und Dateiname identisch zur bisherigen uffd-Rolle, damit vorhandene Hosts unverändert bleiben.
+- name: Add Caddy repository key
+  shell: |
+    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  args:
+    creates: /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+
+- name: Add Caddy repository to sources list
+  apt_repository:
+    repo: "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
+    filename: caddy
+
+- name: Install caddy
+  apt:
+    pkg: caddy
+    state: present
+    update_cache: yes
+    cache_valid_time: 1800
+
+- name: Create sites directory
+  file:
+    path: "{{ _caddy.sites_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Generate Caddyfile
+  template:
+    src: Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    owner: root
+    group: root
+    mode: '0644'
+  notify: reload caddy
+
+- name: Generate site for caddy.domains
+  template:
+    src: domains.caddy.j2
+    dest: "{{ _caddy.sites_dir }}/domains.caddy"
+    owner: root
+    group: root
+    mode: '0644'
+  when: _caddy.domains | length > 0
+  notify: reload caddy
+
+- name: Start and enable caddy
+  service:
+    name: caddy
+    state: started
+    enabled: yes
+  when: not ansible_check_mode

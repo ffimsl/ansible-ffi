@@ -1,9 +1,6 @@
+# {{ ansible_managed }}
 {
 	email {{ orga.adminmail }}
 }
 
-{% for domain in caddy.domains %}
-{{ domain.name }} {
-	{{ domain.config }}
-}
-{% endfor %}
+import {{ _caddy.sites_dir }}/*.caddy
