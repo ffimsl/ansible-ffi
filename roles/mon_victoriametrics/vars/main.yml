@@ -1,0 +1,6 @@
+---
+_mon_victoriametrics_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+_mon_victoriametrics_release: "victoria-metrics-linux-{{ _mon_victoriametrics_arch }}-{{ _mon_victoriametrics.version }}"
+_mon_victoriametrics_base_url: "https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/{{ _mon_victoriametrics.version }}"
+_mon_victoriametrics_tarball: "{{ _mon_victoriametrics_release }}.tar.gz"
+_mon_victoriametrics_checksum_url: "{{ _mon_victoriametrics_base_url }}/{{ _mon_victoriametrics_release }}_checksums.txt"

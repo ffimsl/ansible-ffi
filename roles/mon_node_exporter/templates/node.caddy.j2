@@ -1,0 +1,4 @@
+# {{ ansible_managed }}
+handle_path {{ _mon_node_exporter.path }}/* {
+	reverse_proxy {{ _mon_node_exporter.listen }}
+}

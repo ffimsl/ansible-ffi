@@ -1,0 +1,26 @@
+---
+- name: Merge mon_victoriametrics config with defaults
+  set_fact:
+    _mon_victoriametrics: "{{ mon_victoriametrics_defaults | combine(mon_victoriametrics | default({}), recursive=True) }}"
+  no_log: true
+
+- name: Check mon_victoriametrics config
+  assert:
+    that:
+      - (mon_victoriametrics | default({})) is mapping
+      - (mon_victoriametrics | default({})).keys() | list | difference(mon_victoriametrics_defaults.keys() | list) | length == 0
+      - _mon_victoriametrics.version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+      - _mon_victoriametrics.scrape_user | length > 0
+      - _mon_victoriametrics.scrape_password | length > 0
+      - _mon_victoriametrics.extra_args is sequence and _mon_victoriametrics.extra_args is not string
+      - _mon_victoriametrics.scrape_jobs is sequence and _mon_victoriametrics.scrape_jobs is not string
+      - _mon_victoriametrics.scrape_jobs | rejectattr('name', 'defined') | list | length == 0
+      - _mon_victoriametrics.scrape_jobs | rejectattr('path', 'defined') | list | length == 0
+      - _mon_victoriametrics.scrape_jobs | rejectattr('groups', 'defined') | list | length == 0
+    fail_msg: >-
+      Ungültige Konfiguration in mon_victoriametrics.
+      Unbekannte Keys: {{ (mon_victoriametrics | default({})).keys() | list | difference(mon_victoriametrics_defaults.keys() | list) }}.
+      Erlaubte Keys: {{ mon_victoriametrics_defaults.keys() | list | sort }}.
+      scrape_user (mon_scrape_user in group_vars/all) und scrape_password (passwords.monitoring in passwords.yml) müssen gesetzt sein,
+      jeder Eintrag in scrape_jobs braucht name, path und groups.
+    quiet: yes

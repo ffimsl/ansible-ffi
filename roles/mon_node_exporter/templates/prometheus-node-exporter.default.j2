@@ -1,0 +1,2 @@
+# {{ ansible_managed }}
+ARGS="--web.listen-address={{ _mon_node_exporter.listen }}{% for a in _mon_node_exporter.extra_args %} {{ a }}{% endfor %}"

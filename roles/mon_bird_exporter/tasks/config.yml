@@ -1,0 +1,17 @@
+---
+- name: Merge mon_bird_exporter config with defaults
+  set_fact:
+    _mon_bird_exporter: "{{ mon_bird_exporter_defaults | combine(mon_bird_exporter | default({}), recursive=True) }}"
+
+- name: Check mon_bird_exporter config
+  assert:
+    that:
+      - (mon_bird_exporter | default({})) is mapping
+      - (mon_bird_exporter | default({})).keys() | list | difference(mon_bird_exporter_defaults.keys() | list) | length == 0
+      - _mon_bird_exporter.version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - _mon_bird_exporter.extra_args is sequence and _mon_bird_exporter.extra_args is not string
+    fail_msg: >-
+      Ungültige Konfiguration in mon_bird_exporter.
+      Unbekannte Keys: {{ (mon_bird_exporter | default({})).keys() | list | difference(mon_bird_exporter_defaults.keys() | list) }}.
+      Erlaubte Keys: {{ mon_bird_exporter_defaults.keys() | list | sort }}.
+    quiet: yes

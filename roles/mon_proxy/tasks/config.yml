@@ -1,0 +1,18 @@
+---
+- name: Merge mon_proxy config with defaults
+  set_fact:
+    _mon_proxy: "{{ mon_proxy_defaults | combine(mon_proxy | default({}), recursive=True) }}"
+
+- name: Check mon_proxy config
+  assert:
+    that:
+      - (mon_proxy | default({})) is mapping
+      - (mon_proxy | default({})).keys() | list | difference(mon_proxy_defaults.keys() | list) | length == 0
+      - _mon_proxy.user | length > 0
+      - _mon_proxy.password_hash | length > 0
+    fail_msg: >-
+      Ungültige Konfiguration in mon_proxy.
+      Unbekannte Keys: {{ (mon_proxy | default({})).keys() | list | difference(mon_proxy_defaults.keys() | list) }}.
+      Erlaubte Keys: {{ mon_proxy_defaults.keys() | list | sort }}.
+      user (mon_scrape_user in group_vars/all) und password_hash (passwords.monitoring in passwords.yml) müssen gesetzt sein.
+    quiet: yes

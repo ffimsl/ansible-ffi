@@ -1,0 +1,82 @@
+---
+- name: Create group victoriametrics
+  group:
+    name: victoriametrics
+    system: yes
+
+- name: Create user victoriametrics
+  user:
+    name: victoriametrics
+    group: victoriametrics
+    system: yes
+    shell: /usr/sbin/nologin
+    home: "{{ _mon_victoriametrics.data_dir }}"
+    create_home: no
+
+- name: Create directories
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: victoriametrics
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ _mon_victoriametrics.install_dir }}/{{ _mon_victoriametrics.version }}", owner: root, mode: '0755' }
+    - { path: "{{ _mon_victoriametrics.data_dir }}", owner: victoriametrics, mode: '0750' }
+    - { path: "{{ _mon_victoriametrics.conf_dir }}", owner: root, mode: '0750' }
+
+- name: Download release
+  get_url:
+    url: "{{ _mon_victoriametrics_base_url }}/{{ _mon_victoriametrics_tarball }}"
+    dest: "{{ _mon_victoriametrics.install_dir }}/{{ _mon_victoriametrics_tarball }}"
+    checksum: "sha256:{{ _mon_victoriametrics_checksum_url }}"
+    mode: '0644'
+
+- name: Unpack release
+  unarchive:
+    src: "{{ _mon_victoriametrics.install_dir }}/{{ _mon_victoriametrics_tarball }}"
+    dest: "{{ _mon_victoriametrics.install_dir }}/{{ _mon_victoriametrics.version }}"
+    remote_src: yes
+    creates: "{{ _mon_victoriametrics.install_dir }}/{{ _mon_victoriametrics.version }}/victoria-metrics-prod"
+
+- name: Link binary
+  file:
+    src: "{{ _mon_victoriametrics.install_dir }}/{{ _mon_victoriametrics.version }}/victoria-metrics-prod"
+    dest: /usr/local/bin/victoria-metrics
+    state: link
+  notify: restart victoriametrics
+
+- name: Write scrape password
+  copy:
+    content: "{{ _mon_victoriametrics.scrape_password }}"
+    dest: "{{ _mon_victoriametrics.conf_dir }}/scrape.pass"
+    owner: victoriametrics
+    group: victoriametrics
+    mode: '0600'
+  no_log: true
+
+- name: Generate scrape config
+  template:
+    src: scrape.yml.j2
+    dest: "{{ _mon_victoriametrics.conf_dir }}/scrape.yml"
+    owner: root
+    group: victoriametrics
+    mode: '0640'
+  notify: reload victoriametrics
+
+- name: Generate systemd unit
+  template:
+    src: victoriametrics.service.j2
+    dest: /etc/systemd/system/victoriametrics.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart victoriametrics
+
+- name: Start and enable victoriametrics
+  systemd:
+    name: victoriametrics
+    state: started
+    enabled: yes
+    daemon_reload: yes
+  when: not ansible_check_mode

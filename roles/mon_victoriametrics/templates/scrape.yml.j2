@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+global:
+  scrape_interval: {{ _mon_victoriametrics.scrape_interval }}
+
+scrape_configs:
+{% for job in _mon_victoriametrics.scrape_jobs %}
+  - job_name: {{ job.name }}
+    scheme: https
+    metrics_path: {{ job.path }}
+    basic_auth:
+      username: {{ _mon_victoriametrics.scrape_user }}
+      password_file: {{ _mon_victoriametrics.conf_dir }}/scrape.pass
+    static_configs:
+{% for h in groups | dict2items | selectattr('key', 'in', job.groups) | map(attribute='value') | flatten | unique | sort %}
+      - targets: ["{{ (hostvars[h].mon_proxy | default({})).fqdn | default(h) }}"]
+        labels: {{ {'host': h, 'groups': ',' ~ (hostvars[h].group_names | sort | join(',')) ~ ','} | to_json }}
+{% endfor %}
+{% endfor %}

@@ -1,0 +1,33 @@
+---
+# Nutzer setzen nur die zu ändernden Keys in "mon_victoriametrics" (host_vars/group_vars).
+# Gemergt wird in tasks/config.yml nach "_mon_victoriametrics".
+mon_victoriametrics: {}
+
+mon_victoriametrics_defaults:
+  # Version von https://github.com/VictoriaMetrics/VictoriaMetrics/releases
+  version: "v1.156.0"
+
+  install_dir: /opt/victoriametrics
+  data_dir: /var/lib/victoriametrics
+  conf_dir: /etc/victoriametrics
+
+  listen: "127.0.0.1:8428"
+  retention: 2y
+  extra_args: []
+
+  scrape_interval: 30s
+  # User aus group_vars/all, Passwort aus passwords.yml (passwords.monitoring), passend zu mon_proxy
+  scrape_user: "{{ mon_scrape_user }}"
+  scrape_password: "{{ passwords.monitoring.scrape_password | default('') }}"
+
+  # Welche Inventory-Gruppen unter welchem Pfad gescrapt werden.
+  # Die Gruppen sollten zu den Playbooks passen, in denen der jeweilige Exporter ausgerollt wird.
+  # Ziel ist mon_proxy.fqdn des Hosts (Standard: inventory_hostname).
+  # Labels: host = inventory_hostname, groups = ",gruppe1,gruppe2," (Abfrage z.B. {groups=~".*,fra,.*"})
+  scrape_jobs:
+    - name: node
+      path: /node/metrics
+      groups: [asrouter]
+    - name: bird
+      path: /bird/metrics
+      groups: [asrouter]

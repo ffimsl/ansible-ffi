@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+{{ _mon_proxy.fqdn }} {
+	basic_auth {
+		{{ _mon_proxy.user }} {{ _mon_proxy.password_hash }}
+	}
+
+	import {{ _mon_proxy.snippet_dir }}/*.caddy
+
+	handle {
+		respond 404
+	}
+}

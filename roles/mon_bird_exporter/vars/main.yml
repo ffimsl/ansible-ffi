@@ -1,0 +1,5 @@
+---
+_mon_bird_exporter_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+_mon_bird_exporter_base_url: "https://github.com/czerwonk/bird_exporter/releases/download/v{{ _mon_bird_exporter.version }}"
+_mon_bird_exporter_tarball: "bird_exporter_{{ _mon_bird_exporter.version }}_linux_{{ _mon_bird_exporter_arch }}.tar.gz"
+_mon_bird_exporter_checksum_url: "{{ _mon_bird_exporter_base_url }}/checksums.txt"

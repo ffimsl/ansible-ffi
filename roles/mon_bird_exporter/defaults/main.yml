@@ -1,0 +1,24 @@
+---
+# Nutzer setzen nur die zu ändernden Keys in "mon_bird_exporter" (host_vars/group_vars).
+# Gemergt wird in tasks/config.yml nach "_mon_bird_exporter".
+mon_bird_exporter: {}
+
+mon_bird_exporter_defaults:
+  # Version von https://github.com/czerwonk/bird_exporter/releases (ohne "v").
+  # Debian liefert nur 1.4.x, BIRD 3 wird erst ab 1.5.0 korrekt gelesen.
+  version: "1.7.1"
+  install_dir: /opt/bird_exporter
+
+  # Nur lokal, nach außen geht es über Caddy (mon_proxy)
+  listen: "127.0.0.1:9324"
+  # Pfad unter https://<fqdn>/, Metriken liegen dann unter <path>/metrics
+  path: /bird
+
+  # BIRD-Control-Socket und die Gruppe, die ihn lesen darf (Debian-Paket bird3)
+  socket: /run/bird/bird.ctl
+  socket_group: bird
+
+  # -bird.v2 gilt für BIRD >= 2 (also auch BIRD 3), -format.new ist ab 1.3 Standard
+  extra_args:
+    - "-bird.v2"
+    - "-format.new"

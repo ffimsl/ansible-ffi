@@ -1,0 +1,12 @@
+---
+# Nutzer setzen nur die zu ändernden Keys in "mon_node_exporter" (host_vars/group_vars).
+# Gemergt wird in tasks/config.yml nach "_mon_node_exporter".
+mon_node_exporter: {}
+
+mon_node_exporter_defaults:
+  # Nur lokal, nach außen geht es über Caddy (mon_proxy)
+  listen: "127.0.0.1:9100"
+  # Pfad unter https://<fqdn>/, Metriken liegen dann unter <path>/metrics
+  path: /node
+  # Zusätzliche Flags, z.B. ["--collector.systemd", "--no-collector.wifi"]
+  extra_args: []

@@ -1,0 +1,4 @@
+# {{ ansible_managed }}
+handle_path {{ _mon_bird_exporter.path }}/* {
+	reverse_proxy {{ _mon_bird_exporter.listen }}
+}

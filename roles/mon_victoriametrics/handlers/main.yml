@@ -1,0 +1,14 @@
+---
+- name: restart victoriametrics
+  systemd:
+    name: victoriametrics
+    state: restarted
+    daemon_reload: yes
+  when: not ansible_check_mode
+
+# SIGHUP lädt die Scrape-Config neu
+- name: reload victoriametrics
+  systemd:
+    name: victoriametrics
+    state: reloaded
+  when: not ansible_check_mode

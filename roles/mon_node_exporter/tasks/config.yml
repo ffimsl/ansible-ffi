@@ -1,0 +1,16 @@
+---
+- name: Merge mon_node_exporter config with defaults
+  set_fact:
+    _mon_node_exporter: "{{ mon_node_exporter_defaults | combine(mon_node_exporter | default({}), recursive=True) }}"
+
+- name: Check mon_node_exporter config
+  assert:
+    that:
+      - (mon_node_exporter | default({})) is mapping
+      - (mon_node_exporter | default({})).keys() | list | difference(mon_node_exporter_defaults.keys() | list) | length == 0
+      - _mon_node_exporter.extra_args is sequence and _mon_node_exporter.extra_args is not string
+    fail_msg: >-
+      Ungültige Konfiguration in mon_node_exporter.
+      Unbekannte Keys: {{ (mon_node_exporter | default({})).keys() | list | difference(mon_node_exporter_defaults.keys() | list) }}.
+      Erlaubte Keys: {{ mon_node_exporter_defaults.keys() | list | sort }}.
+    quiet: yes

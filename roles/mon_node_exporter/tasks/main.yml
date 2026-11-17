@@ -1,0 +1,36 @@
+---
+- import_tasks: config.yml
+  tags: always
+
+- name: Install prometheus-node-exporter
+  apt:
+    pkg: prometheus-node-exporter
+    state: present
+    install_recommends: no
+    update_cache: yes
+    cache_valid_time: 1800
+
+- name: Generate /etc/default/prometheus-node-exporter
+  template:
+    src: prometheus-node-exporter.default.j2
+    dest: /etc/default/prometheus-node-exporter
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart prometheus-node-exporter
+
+- name: Start and enable prometheus-node-exporter
+  service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: yes
+  when: not ansible_check_mode
+
+- name: Generate caddy snippet for node_exporter
+  template:
+    src: node.caddy.j2
+    dest: "{{ _mon_proxy.snippet_dir }}/node.caddy"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: reload caddy

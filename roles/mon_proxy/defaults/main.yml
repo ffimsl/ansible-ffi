@@ -1,0 +1,16 @@
+---
+# Nutzer setzen nur die zu ändernden Keys in "mon_proxy" (host_vars/group_vars).
+# Gemergt wird in tasks/config.yml nach "_mon_proxy".
+mon_proxy: {}
+
+mon_proxy_defaults:
+  # FQDN, unter dem die Metriken per HTTPS erreichbar sind (A/AAAA muss existieren,
+  # Caddy holt das Zertifikat per ACME). mon_victoriametrics liest diesen Wert ebenfalls.
+  fqdn: "{{ inventory_hostname }}"
+
+  # Basic-Auth für den Scraper: User aus group_vars/all, Hash aus passwords.yml (passwords.monitoring)
+  user: "{{ mon_scrape_user }}"
+  password_hash: "{{ passwords.monitoring.scrape_password_hash | default('') }}"
+
+  # Verzeichnis für die Snippets der Exporter-Rollen
+  snippet_dir: /etc/caddy/metrics.d

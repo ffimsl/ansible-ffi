@@ -1,0 +1,20 @@
+---
+- import_tasks: config.yml
+  tags: always
+
+- name: Create directory for exporter snippets
+  file:
+    path: "{{ _mon_proxy.snippet_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Generate metrics site
+  template:
+    src: metrics.caddy.j2
+    dest: "{{ _caddy.sites_dir }}/metrics.caddy"
+    owner: root
+    group: caddy
+    mode: '0640'
+  notify: reload caddy

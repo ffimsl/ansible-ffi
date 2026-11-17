@@ -1,0 +1,82 @@
+---
+- import_tasks: config.yml
+  tags: always
+
+# Das Debian-Paket ist für BIRD 3 zu alt (falsche accepted-Zähler), stattdessen Upstream-Release
+- name: Remove Debian package prometheus-bird-exporter
+  apt:
+    pkg: prometheus-bird-exporter
+    state: absent
+
+- name: Remove /etc/default/prometheus-bird-exporter
+  file:
+    path: /etc/default/prometheus-bird-exporter
+    state: absent
+
+- name: Create user bird_exporter
+  user:
+    name: bird_exporter
+    system: yes
+    groups: "{{ _mon_bird_exporter.socket_group }}"
+    append: yes
+    shell: /usr/sbin/nologin
+    create_home: no
+  notify: restart bird_exporter
+
+- name: Create install directory
+  file:
+    path: "{{ _mon_bird_exporter.install_dir }}/{{ _mon_bird_exporter.version }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Download release
+  get_url:
+    url: "{{ _mon_bird_exporter_base_url }}/{{ _mon_bird_exporter_tarball }}"
+    dest: "{{ _mon_bird_exporter.install_dir }}/{{ _mon_bird_exporter_tarball }}"
+    checksum: "sha256:{{ _mon_bird_exporter_checksum_url }}"
+    mode: '0644'
+
+- name: Unpack release
+  unarchive:
+    src: "{{ _mon_bird_exporter.install_dir }}/{{ _mon_bird_exporter_tarball }}"
+    dest: "{{ _mon_bird_exporter.install_dir }}/{{ _mon_bird_exporter.version }}"
+    remote_src: yes
+    creates: "{{ _mon_bird_exporter.install_dir }}/{{ _mon_bird_exporter.version }}/bird_exporter"
+  when: not ansible_check_mode
+
+- name: Link binary
+  file:
+    src: "{{ _mon_bird_exporter.install_dir }}/{{ _mon_bird_exporter.version }}/bird_exporter"
+    dest: /usr/local/bin/bird_exporter
+    state: link
+  notify: restart bird_exporter
+  # im Check-Mode wurde nichts heruntergeladen/entpackt, das Linkziel fehlt dann
+  when: not ansible_check_mode
+
+- name: Generate systemd unit
+  template:
+    src: bird_exporter.service.j2
+    dest: /etc/systemd/system/bird_exporter.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart bird_exporter
+
+- name: Start and enable bird_exporter
+  systemd:
+    name: bird_exporter
+    state: started
+    enabled: yes
+    daemon_reload: yes
+  when: not ansible_check_mode
+
+- name: Generate caddy snippet for bird_exporter
+  template:
+    src: bird.caddy.j2
+    dest: "{{ _mon_proxy.snippet_dir }}/bird.caddy"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: reload caddy

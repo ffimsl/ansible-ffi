@@ -1,0 +1,23 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Prometheus bird_exporter
+After=network-online.target bird.service
+Wants=network-online.target
+
+[Service]
+User=bird_exporter
+Group=bird_exporter
+ExecStart=/usr/local/bin/bird_exporter \
+  -web.listen-address={{ _mon_bird_exporter.listen }} \
+  -bird.socket={{ _mon_bird_exporter.socket }}{% for a in _mon_bird_exporter.extra_args %} \
+  {{ a }}{% endfor %}
+
+Restart=always
+
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

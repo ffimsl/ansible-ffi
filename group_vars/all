@@ -31,3 +31,7 @@ server_besitzer: "{{ orga.name }}"
 
 patchmon:
   server: "https://patchmon.ffi.ms"
+
+# Basic-Auth-User, mit dem VictoriaMetrics die Exporter abfragt (mon_proxy, mon_victoriametrics).
+# Bewusst nicht im Vault, sonst wird das Wort in jeder Ansible-Ausgabe zensiert. Passwort: passwords.monitoring
+mon_scrape_user: prometheus
