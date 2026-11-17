@@ -1,0 +1,8 @@
+- import_playbook: all.yml
+
+- hosts: monitoring
+  vars_files:
+    - passwords.yml
+  remote_user: root
+  roles:
+    - { role: mon_victoriametrics, tags: "mon_victoriametrics" }

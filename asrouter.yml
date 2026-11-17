@@ -7,3 +7,5 @@
   roles:
     - { role: gre6_tunnel, tags: "gre6_tunnel" }
     - { role: bird_as, tags: "bird_as" }
+    - { role: mon_node_exporter, tags: "mon_node_exporter" }
+    - { role: mon_bird_exporter, tags: "mon_bird_exporter" }
