@@ -1,8 +1,10 @@
 ---
-#- name: install bird package
-#  ansible.builtin.apt:
-#    name: 'bird3'
-#    update_cache: yes
+- name: install bird3 package
+  ansible.builtin.apt:
+    name: bird3
+    state: present
+    update_cache: yes
+    cache_valid_time: 1800
 
 - name: bird_bgp.conf Konfigruation
   ansible.builtin.template:

@@ -3,6 +3,8 @@ include "bird_filter.conf";
 
 router id {{ as_router_id }};
 log syslog all;
+# ISO-Zeitstempel, u.a. für die Uptime-Metriken des bird_exporter
+timeformat protocol iso long;
 
 protocol kernel kernel_v4 {
         scan time 20;
