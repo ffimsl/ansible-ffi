@@ -10,6 +10,7 @@ Group=victoriametrics
 ExecStart=/usr/local/bin/victoria-metrics \
   -storageDataPath={{ _mon_victoriametrics.data_dir }} \
   -retentionPeriod={{ _mon_victoriametrics.retention }} \
+  -search.maxQueryLen={{ _mon_victoriametrics.max_query_len }} \
   -httpListenAddr={{ _mon_victoriametrics.listen }} \
   -promscrape.config={{ _mon_victoriametrics.conf_dir }}/scrape.yml \
   -selfScrapeInterval={{ _mon_victoriametrics.scrape_interval }}{% for a in _mon_victoriametrics.extra_args %} \

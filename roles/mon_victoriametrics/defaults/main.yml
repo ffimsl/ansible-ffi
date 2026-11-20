@@ -13,6 +13,8 @@ mon_victoriametrics_defaults:
 
   listen: "127.0.0.1:8428"
   retention: 2y
+  # Maximale Länge einer Abfrage in Bytes (Standard 16384). Die Netzwerk-Map in Grafana braucht mehr.
+  max_query_len: 65536
   extra_args: []
 
   scrape_interval: 30s
