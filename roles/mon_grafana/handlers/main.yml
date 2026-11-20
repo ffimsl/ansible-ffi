@@ -1,0 +1,6 @@
+---
+- name: restart grafana-server
+  service:
+    name: grafana-server
+    state: restarted
+  when: not ansible_check_mode

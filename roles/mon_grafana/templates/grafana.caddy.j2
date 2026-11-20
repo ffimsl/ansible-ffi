@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+{{ _mon_grafana.domain }} {
+	encode gzip
+
+	# Symbole für die Netzwerk-Map
+	handle_path /ffi-icons/* {
+		root * /usr/local/share/ffi-icons
+		file_server
+	}
+
+	handle {
+		reverse_proxy {{ _mon_grafana.http_addr }}:{{ _mon_grafana.http_port }}
+	}
+}

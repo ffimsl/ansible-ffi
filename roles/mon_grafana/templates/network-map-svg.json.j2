@@ -1,0 +1,200 @@
+{#- Netzwerk-Map als SVG im Panel "Business Text" (Plugin marcusolsson-dynamictext-panel).
+    Gleiches Layout wie die Canvas-Map (network-map-layout.j2): dieselben Elemente, Positionen, Farben und Abfragen.
+    Das SVG wird im Browser per afterRender-Script aus den Layout-Daten gebaut (HTML im Template würde
+    sanitisiert) und skaliert wie ein Bild mit der Panelbreite. Es fängt keine Mausrad-Ereignisse ab. -#}
+{%- import 'network-map-layout.j2' as L with context -%}
+{%- set DS = L.DS -%}
+{%- set router_svg = lookup('file', role_path ~ '/files/icons/router.svg') -%}
+{%- set render_js -%}
+// Netzwerk-Map rendern: Layout von Ansible (gleich der Canvas-Map), Werte aus den Abfragen.
+const LAYOUT = {{ (L.points + L.nodes + L.texts) | to_json }};
+const ROUTER_SVG = {{ router_svg | to_json }};
+const STEPS = {{ L.thresholds.steps | to_json }};
+const W = {{ L.W }}, H = {{ L.H }};
+const NS = 'http://www.w3.org/2000/svg';
+const theme = context.grafana.theme;
+
+const resolve = (c) => {
+  if (!c || c === 'text') return theme.colors.text.primary;
+  if (c === 'transparent') return 'none';
+  return theme.visualization.getColorByName(c);
+};
+
+// letzter Wert je Feld (Label "field" der Abfragen)
+const values = {};
+for (const frame of (context.panelData && context.panelData.series) || []) {
+  for (const f of frame.fields) {
+    if (f.type !== 'number') continue;
+    const name = (f.labels && f.labels.field) || (f.config && f.config.displayNameFromDS) || f.name;
+    const vals = Array.isArray(f.values) ? f.values : f.values.toArray();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      if (vals[i] !== null && vals[i] !== undefined && !Number.isNaN(vals[i])) { values[name] = vals[i]; break; }
+    }
+  }
+}
+
+// Farbe aus einem Feld: Auslastung -> Farbstufen, BIRD-Status -> rot/blau; sonst fester Wert
+const colorOf = (cfg) => {
+  if (!cfg) return resolve('text');
+  const v = cfg.field !== undefined ? values[cfg.field] : undefined;
+  if (v === undefined) return resolve(cfg.fixed);
+  if (cfg.field.startsWith('BIRD ')) return v >= 1 ? resolve('#3274d9') : resolve('red');
+  let c = STEPS[0].color;
+  for (const s of STEPS) { if (s.value === null || v >= s.value) c = s.color; }
+  return resolve(c);
+};
+
+// wie Grafana-Einheit "bps" mit 1 Nachkommastelle
+const formatBps = (v) => {
+  const units = ['b/s', 'kb/s', 'Mb/s', 'Gb/s', 'Tb/s'];
+  let i = 0;
+  while (Math.abs(v) >= 1000 && i < units.length - 1) { v /= 1000; i++; }
+  return v.toFixed(1) + ' ' + units[i];
+};
+
+const mk = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+
+// skaliert wie ein Bild in Breite und Höhe des Panels (meet = ganz sichtbar, zentriert)
+const svg = mk('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'xMidYMid meet',
+                        style: 'width:100%;display:block', 'font-family': theme.typography.fontFamily });
+const defs = mk('defs', {}, svg);
+const markers = {};
+const marker = (color) => {
+  if (!markers[color]) {
+    const id = 'ffi-arrow-' + Object.keys(markers).length;
+    // wie die Pfeilspitzen im Canvas: 10x7 Linienbreiten
+    const m = mk('marker', { id, markerWidth: 10, markerHeight: 7, refX: 10, refY: 3.5, orient: 'auto' }, defs);
+    mk('polygon', { points: '0 0, 10 3.5, 0 7', fill: color }, m);
+    markers[color] = id;
+  }
+  return 'url(#' + markers[color] + ')';
+};
+
+const box = {};
+for (const e of LAYOUT) {
+  const p = e.placement;
+  box[e.name] = { x: p.left, y: p.top, w: p.width, h: p.height, cx: p.left + p.width / 2, cy: p.top + p.height / 2 };
+}
+
+// Verbindungen unter den Elementen (wie im Canvas)
+const lines = mk('g', {}, svg);
+for (const e of LAYOUT) {
+  for (const c of e.connections || []) {
+    const s = box[e.name], t = box[c.targetName];
+    if (!s || !t) continue;
+    const x1 = s.cx + c.source.x * s.w / 2, y1 = s.cy - c.source.y * s.h / 2;
+    const x2 = t.cx + c.target.x * t.w / 2, y2 = t.cy - c.target.y * t.h / 2;
+    const color = colorOf(c.color);
+    mk('line', { x1, y1, x2, y2, stroke: color, 'stroke-width': c.size.fixed, 'marker-end': marker(color) }, lines);
+  }
+}
+
+const textAt = (e, b, str, fill, parent) => {
+  const cfg = e.config;
+  const anchor = cfg.align === 'left' ? 'start' : cfg.align === 'right' ? 'end' : 'middle';
+  const x = cfg.align === 'left' ? b.x : cfg.align === 'right' ? b.x + b.w : b.cx;
+  const t = mk('text', { x, y: b.cy, 'text-anchor': anchor, 'dominant-baseline': 'central',
+                         'font-size': cfg.size || 13, fill }, parent);
+  t.textContent = str;
+};
+
+const layer = mk('g', {}, svg);
+for (const e of LAYOUT) {
+  const b = box[e.name], cfg = e.config;
+  if (e.type === 'icon') {
+    const doc = new DOMParser().parseFromString(ROUTER_SVG, 'image/svg+xml');
+    const icon = document.importNode(doc.documentElement, true);
+    icon.setAttribute('x', b.x); icon.setAttribute('y', b.y);
+    icon.setAttribute('width', b.w); icon.setAttribute('height', b.h);
+    icon.setAttribute('fill', colorOf(cfg.fill));
+    layer.appendChild(icon);
+  } else if (e.type === 'rectangle') {
+    if (!cfg.text || !cfg.text.fixed) continue;   // unsichtbarer Punkt
+    const r = Math.min((e.border && e.border.radius) || 0, b.h / 2);
+    mk('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: r, ry: r, fill: resolve(e.background.color.fixed),
+                 stroke: resolve(e.border.color.fixed), 'stroke-width': e.border.width || 0 }, layer);
+    textAt(e, b, cfg.text.fixed, resolve(cfg.color.fixed), layer);
+  } else if (e.type === 'text') {
+    textAt(e, b, cfg.text.fixed, colorOf(cfg.color), layer);
+  } else if (e.type === 'metric-value') {
+    const v = values[cfg.text.field];
+    if (v === undefined) continue;
+    textAt(e, b, formatBps(v), colorOf(cfg.color), layer);
+  }
+}
+
+context.element.replaceChildren(svg);
+
+// Höhe an den sichtbaren Bereich des Panels anpassen (erster scrollbarer Vorfahre), auch bei Größenänderung
+let host = context.element.parentElement;
+while (host && !['auto', 'scroll'].includes(getComputedStyle(host).overflowY)) host = host.parentElement;
+host = host || context.element.parentElement;
+const fit = () => {
+  const top = svg.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
+  svg.style.height = Math.max(100, host.clientHeight - top - 4) + 'px';
+};
+fit();
+const observer = new ResizeObserver(fit);
+observer.observe(host);
+return () => observer.disconnect();
+{% endset -%}
+{%- set dashboard = {
+  'uid': 'network-map-svg-ffi',
+  'title': 'Netzwerk-Map AS-Router (SVG)',
+  'tags': ['network', 'bgp'],
+  'timezone': 'browser',
+  'schemaVersion': 41,
+  'version': 1,
+  'editable': false,
+  'refresh': '1m',
+  'time': {'from': 'now-6h', 'to': 'now'},
+  'annotations': {'list': []},
+  'templating': {'list': [
+    {'name': 'ds', 'label': 'Datenquelle', 'type': 'datasource', 'query': 'prometheus',
+     'current': {'text': 'VictoriaMetrics', 'value': 'victoriametrics'}, 'hide': 0}]},
+  'panels': [
+    {
+      'id': 1,
+      'type': 'marcusolsson-dynamictext-panel',
+      'title': 'Verbindungen der AS-Router',
+      'description': 'Jede Verbindung besteht aus zwei Pfeilen, die sich in der Mitte treffen. Jeder Pfeil steht für eine Richtung und trägt den Traffic dieser Verbindung (Pfeilzeichen zeigt die Richtung). Die Farbe zeigt die Auslastung des physischen Ports darunter, den sich alle VLANs teilen (BCIX: bezogen auf das Ratelimit). In der Mitte: ' ~ L.cfg.pni_name ~ ' zwischen den Standorten mit der Summe je Richtung (Auslastung bezogen auf ' ~ ((L.cfg.pni_capacity_bps / 1e9) | round(1)) ~ ' Gbit/s). Außen: Peering-LANs. Router-Symbol rot = BIRD läuft nicht.',
+      'datasource': DS,
+      'gridPos': {'x': 0, 'y': 4, 'w': 24, 'h': 17},
+      'targets': [
+        {'refId': 'A', 'datasource': DS, 'instant': true, 'range': false, 'legendFormat': '{{field}}', 'expr': L.traffic | join(' or ')},
+        {'refId': 'B', 'datasource': DS, 'instant': true, 'range': false, 'legendFormat': '{{field}}', 'expr': L.usage | join(' or ')},
+        {'refId': 'C', 'datasource': DS, 'instant': true, 'range': false, 'legendFormat': '{{field}}', 'expr': L.status | join(' or ')}],
+      'options': {
+        'content': '<div class="ffi-netmap"></div>',
+        'defaultContent': '<div class="ffi-netmap"></div>',
+        'renderMode': 'data',
+        'editors': ['afterRender'],
+        'helpers': '',
+        'styles': '',
+        'wrap': false,
+        'externalStyles': [],
+        'contentPartials': [],
+        'afterRender': render_js
+      }
+    },
+    {
+      'id': 2,
+      'type': 'stat',
+      'title': 'Traffic an den Austauschpunkten',
+      'description': 'Summe über alle Router: je Peering-LAN (IX) ein- und ausgehend, PNI je Richtung.',
+      'datasource': DS,
+      'gridPos': {'x': 0, 'y': 0, 'w': 24, 'h': 4},
+      'targets': [{'refId': 'A', 'datasource': DS, 'legendFormat': '{{field}}', 'expr': L.summary | join(' or ')}],
+      'fieldConfig': {'defaults': {'unit': 'bps', 'decimals': 1, 'color': {'mode': 'fixed', 'fixedColor': '#8AB8FF'}}, 'overrides': []},
+      'options': {'reduceOptions': {'calcs': ['lastNotNull'], 'fields': '', 'values': false},
+                  'graphMode': 'area', 'colorMode': 'value', 'textMode': 'value_and_name',
+                  'justifyMode': 'center', 'orientation': 'vertical', 'wideLayout': true}
+    }
+  ]
+} -%}
+{{ dashboard | to_nice_json(indent=2) }}

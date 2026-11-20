@@ -1,0 +1,79 @@
+---
+# Nutzer setzen nur die zu ändernden Keys in "mon_grafana" (host_vars/group_vars).
+# Gemergt wird in tasks/config.yml nach "_mon_grafana".
+mon_grafana: {}
+
+mon_grafana_defaults:
+  # FQDN der Weboberfläche, Caddy holt das Zertifikat per ACME (A/AAAA muss existieren)
+  domain: "{{ inventory_hostname }}"
+  # Grafana selbst lauscht nur lokal, nach außen geht es über Caddy
+  http_addr: 127.0.0.1
+  http_port: 3000
+
+  # Lokaler Admin (Notzugang ohne SSO). Das Passwort wird nur beim allerersten Start gesetzt,
+  # spätere Änderungen mit "grafana cli admin reset-admin-password".
+  admin_user: admin
+  admin_password: "{{ passwords.grafana.admin_password | default('') }}"
+
+  # Plugins von grafana.com (feste Version). Eine neue Version wird mit
+  # "grafana cli plugins update <id>" eingespielt, der Task installiert nur fehlende Plugins.
+  plugins:
+    - { id: marcusolsson-dynamictext-panel, version: "6.3.1" }   # Business Text, für die SVG-Netzwerk-Map
+
+  # Grafana-Feature-Flags, canvasPanelPanZoom wird für "Zoom to content" der Netzwerk-Map benötigt
+  feature_toggles:
+    - canvasPanelPanZoom
+
+  # Lokales Login-Formular abschalten (wie auf grafana.freifunk-muensterland.de),
+  # der lokale Admin bleibt für die API bzw. als Notzugang nach Umschalten.
+  disable_login_form: true
+  login_maximum_inactive_lifetime_duration: 1d
+  login_maximum_lifetime_duration: 7d
+
+  # Login per OIDC an uffd (sso.ffi.ms), Einstellungen wie auf grafana.freifunk-muensterland.de.
+  # Der uffd-Client "grafana" wird mitbenutzt, in uffd muss zusätzlich die
+  # Redirect-URI https://<domain>/login/generic_oauth eingetragen sein.
+  oidc:
+    enabled: true
+    name: "FFI SSO"
+    url: "https://sso.ffi.ms"
+    client_id: grafana
+    client_secret: "{{ passwords.grafana.oidc_client_secret | default('') }}"
+    # uffd-Gruppen: admin_group wird Grafana-Server-Admin, editor_group Editor, alle anderen Viewer
+    admin_group: grafana_admin
+    editor_group: grafana_editor
+
+  # Mailversand (Einladungen, Alerting), dasselbe Postfach wie grafana.freifunk-muensterland.de
+  smtp:
+    enabled: true
+    host: "mail.freifunk-muensterland.de:587"
+    user: "alert@freifunk-muensterland.de"
+    password: "{{ passwords.grafana.smtp_password | default('') }}"
+    from_address: "alert@freifunk-muensterland.de"
+    from_name: "Grafana {{ orga.kurzname | upper }}"
+
+  # Datenquelle: VictoriaMetrics auf demselben Host (Rolle mon_victoriametrics)
+  datasource_url: "http://{{ _mon_victoriametrics.listen | default('127.0.0.1:8428') }}"
+  datasource_scrape_interval: "{{ _mon_victoriametrics.scrape_interval | default('30s') }}"
+
+  # Dashboard "Netzwerk-Map": Router dieser Gruppe, Verbindungen aus deren host_vars.
+  # Direkt: as_v6.ibgp_direct_dict, PNI zwischen den Standorten: Interface aus as_v6.ibgp_cix_address_dict,
+  # Peering-LANs: vorhanden, wenn as_v4.<key>_local_address gesetzt ist.
+  network_map:
+    group: asrouter
+    # Inventory-Gruppe -> Anzeigename, Reihenfolge = links/rechts
+    sites:
+      fra: Frankfurt
+      ber: Berlin
+    pni_name: "PNI (Community-IX)"
+    # Kapazität des PNI (für die Farbe der Summen-Pfeile)
+    pni_capacity_bps: 10000000000
+    # capacity_bps (optional): feste Kapazität für die Auslastung, z.B. ein Ratelimit am IX-Port.
+    # Ohne Angabe gilt die Auslastung des physischen Ports darunter (alle VLANs zusammen).
+    peering_lans:
+      cix: { name: "CIX", device: cix-peeringlan }
+      bcix: { name: "BCIX", device: bcix-peeringlan, capacity_bps: 2000000000 }   # Port-Ratelimit 2 Gbit/s
+
+  # Dashboard "Node Exporter Full" von grafana.com, feste Revision mit Prüfsumme
+  node_exporter_full_revision: 46
+  node_exporter_full_sha256: e58ddc5dc535d4c901f94da9648bc3e3d5ae7b6f78e98e185bce8b289961cea3

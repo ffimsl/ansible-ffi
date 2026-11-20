@@ -1,0 +1,74 @@
+# {{ ansible_managed }}
+# Nur Abweichungen von /usr/share/grafana/conf/defaults.ini
+
+[server]
+domain = {{ _mon_grafana.domain }}
+root_url = https://{{ _mon_grafana.domain }}/
+http_addr = {{ _mon_grafana.http_addr }}
+http_port = {{ _mon_grafana.http_port }}
+
+[security]
+admin_user = {{ _mon_grafana.admin_user }}
+admin_password = """{{ _mon_grafana.admin_password }}"""
+cookie_secure = true
+disable_gravatar = true
+
+[users]
+allow_sign_up = false
+allow_org_create = false
+
+[auth]
+disable_login_form = {{ _mon_grafana.disable_login_form | lower }}
+login_maximum_inactive_lifetime_duration = {{ _mon_grafana.login_maximum_inactive_lifetime_duration }}
+login_maximum_lifetime_duration = {{ _mon_grafana.login_maximum_lifetime_duration }}
+# vorhandene Benutzer über die E-Mail-Adresse dem SSO-Login zuordnen
+oauth_allow_insecure_email_lookup = true
+
+[feature_toggles]
+{% for t in _mon_grafana.feature_toggles %}
+{{ t }} = true
+{% endfor %}
+
+[analytics]
+reporting_enabled = false
+check_for_updates = false
+check_for_plugin_updates = false
+
+{% set oidc = _mon_grafana.oidc %}
+[auth.generic_oauth]
+enabled = {{ oidc.enabled | lower }}
+{% if oidc.enabled %}
+name = {{ oidc.name }}
+allow_sign_up = true
+auto_login = false
+client_id = {{ oidc.client_id }}
+client_secret = """{{ oidc.client_secret }}"""
+scopes = openid profile email groups
+auth_url = {{ oidc.url }}/oauth2/authorize
+token_url = {{ oidc.url }}/oauth2/token
+api_url = {{ oidc.url }}/oauth2/userinfo
+signout_redirect_url = {{ oidc.url }}/logout
+login_attribute_path = preferred_username || nickname
+name_attribute_path = name
+email_attribute_path = email
+groups_attribute_path = groups
+role_attribute_path = contains(groups[*], '{{ oidc.admin_group }}') && 'GrafanaAdmin' || contains(groups[*], '{{ oidc.editor_group }}') && 'Editor'
+role_attribute_strict = false
+allow_assign_grafana_admin = true
+# uffd unterstützt kein PKCE
+use_pkce = false
+{% endif %}
+
+{% set smtp = _mon_grafana.smtp %}
+[smtp]
+enabled = {{ smtp.enabled | lower }}
+{% if smtp.enabled %}
+host = {{ smtp.host }}
+user = {{ smtp.user }}
+password = """{{ smtp.password }}"""
+from_address = {{ smtp.from_address }}
+from_name = {{ smtp.from_name }}
+
+[emails]
+welcome_email_on_sign_up = true
+{% endif %}

@@ -1,0 +1,86 @@
+{#- Netzwerk-Map als Grafana-Canvas. Layout, Abfragen und Elemente kommen aus network-map-layout.j2. -#}
+{%- import 'network-map-layout.j2' as L with context -%}
+{%- set cfg, DS = L.cfg, L.DS -%}
+{%- set traffic, usage, status, summary = L.traffic, L.usage, L.status, L.summary -%}
+{%- set points, nodes, texts = L.points, L.nodes, L.texts -%}
+{#- ---------- Dashboard ---------- -#}
+{%- set thresholds = L.thresholds -%}
+{%- set util_override = {'matcher': {'id': 'byRegexp', 'options': '^Auslastung .*'}, 'properties': [
+      {'id': 'unit', 'value': 'percentunit'}, {'id': 'min', 'value': 0}, {'id': 'max', 'value': 1},
+      {'id': 'decimals', 'value': 1}, {'id': 'color', 'value': {'mode': 'thresholds'}}, {'id': 'thresholds', 'value': thresholds}]} -%}
+{%- set status_override = {'matcher': {'id': 'byRegexp', 'options': '^BIRD .*'}, 'properties': [
+      {'id': 'color', 'value': {'mode': 'thresholds'}},
+      {'id': 'thresholds', 'value': {'mode': 'absolute', 'steps': [{'color': 'red', 'value': none}, {'color': '#3274d9', 'value': 1}]}}]} -%}
+{%- set dashboard = {
+  'uid': 'network-map-ffi',
+  'title': 'Netzwerk-Map AS-Router',
+  'tags': ['network', 'bgp'],
+  'timezone': 'browser',
+  'schemaVersion': 41,
+  'version': 1,
+  'editable': false,
+  'refresh': '1m',
+  'time': {'from': 'now-6h', 'to': 'now'},
+  'annotations': {'list': []},
+  'templating': {'list': [
+    {'name': 'ds', 'label': 'Datenquelle', 'type': 'datasource', 'query': 'prometheus',
+     'current': {'text': 'VictoriaMetrics', 'value': 'victoriametrics'}, 'hide': 0}]},
+  'panels': [
+    {
+      'id': 1,
+      'type': 'canvas',
+      'title': 'Verbindungen der AS-Router',
+      'description': 'Jede Verbindung besteht aus zwei Pfeilen, die sich in der Mitte treffen. Jeder Pfeil steht für eine Richtung und trägt den Traffic dieser Verbindung (Pfeilzeichen zeigt die Richtung). Die Farbe zeigt die Auslastung des physischen Ports darunter, den sich alle VLANs teilen (BCIX: bezogen auf das Ratelimit). In der Mitte: ' ~ cfg.pni_name ~ ' zwischen den Standorten mit der Summe je Richtung (Auslastung bezogen auf ' ~ ((cfg.pni_capacity_bps / 1e9) | round(1)) ~ ' Gbit/s). Außen: Peering-LANs. Router-Symbol rot = BIRD läuft nicht.',
+      'datasource': DS,
+      'gridPos': {'x': 0, 'y': 0, 'w': 24, 'h': 20},
+      'targets': [
+        {'refId': 'A', 'datasource': DS, 'instant': true, 'range': false, 'legendFormat': '{{field}}', 'expr': traffic | join(' or ')},
+        {'refId': 'B', 'datasource': DS, 'instant': true, 'range': false, 'legendFormat': '{{field}}', 'expr': usage | join(' or ')},
+        {'refId': 'C', 'datasource': DS, 'instant': true, 'range': false, 'legendFormat': '{{field}}', 'expr': status | join(' or ')}],
+      'fieldConfig': {'defaults': {'unit': 'bps', 'decimals': 1}, 'overrides': [util_override, status_override]},
+      'options': {
+        'inlineEditing': false, 'showAdvancedTypes': true, 'panZoom': false, 'zoomToContent': true, 'infinitePan': false,
+        'tooltip': {'mode': 'none'},
+        'root': {'name': 'Element root', 'type': 'frame', 'elements': points + nodes + texts,
+                 'background': {'color': {'fixed': 'transparent'}}, 'border': {'color': {'fixed': 'transparent'}},
+                 'constraint': {'horizontal': 'left', 'vertical': 'top'}}}
+    },
+    {
+      'id': 4,
+      'type': 'stat',
+      'title': 'Traffic an den Austauschpunkten',
+      'description': 'Summe über alle Router: je Peering-LAN (IX) ein- und ausgehend, PNI je Richtung. Neue IXe aus network_map.peering_lans erscheinen automatisch.',
+      'datasource': DS,
+      'gridPos': {'x': 0, 'y': 20, 'w': 24, 'h': 5},
+      'targets': [{'refId': 'A', 'datasource': DS, 'legendFormat': '{{field}}', 'expr': summary | join(' or ')}],
+      'fieldConfig': {'defaults': {'unit': 'bps', 'decimals': 1, 'color': {'mode': 'fixed', 'fixedColor': '#8AB8FF'}}, 'overrides': []},
+      'options': {'reduceOptions': {'calcs': ['lastNotNull'], 'fields': '', 'values': false},
+                  'graphMode': 'area', 'colorMode': 'value', 'textMode': 'value_and_name',
+                  'justifyMode': 'center', 'orientation': 'vertical', 'wideLayout': true}
+    },
+    {
+      'id': 2,
+      'type': 'bargauge',
+      'title': 'Auslastung je Richtung',
+      'description': 'Auslastung des physischen Ports (alle VLANs darauf zusammen), bei Ratelimit bzw. PNI bezogen auf deren Kapazität',
+      'datasource': DS,
+      'gridPos': {'x': 0, 'y': 25, 'w': 8, 'h': 14},
+      'targets': [{'refId': 'A', 'datasource': DS, 'instant': true, 'range': false, 'legendFormat': '{{field}}', 'expr': usage | join(' or ')}],
+      'fieldConfig': {'defaults': {}, 'overrides': [util_override]},
+      'options': {'orientation': 'horizontal', 'displayMode': 'gradient', 'showUnfilled': true,
+                  'reduceOptions': {'calcs': ['lastNotNull'], 'fields': '', 'values': false}}
+    },
+    {
+      'id': 3,
+      'type': 'timeseries',
+      'title': 'Traffic je Richtung',
+      'datasource': DS,
+      'gridPos': {'x': 8, 'y': 25, 'w': 16, 'h': 14},
+      'targets': [{'refId': 'A', 'datasource': DS, 'legendFormat': '{{field}}', 'expr': traffic | join(' or ')}],
+      'fieldConfig': {'defaults': {'unit': 'bps', 'custom': {'lineWidth': 1, 'fillOpacity': 10, 'showPoints': 'never'}}, 'overrides': []},
+      'options': {'legend': {'displayMode': 'table', 'placement': 'right', 'calcs': ['lastNotNull', 'max']},
+                  'tooltip': {'mode': 'multi', 'sort': 'desc'}}
+    }
+  ]
+} -%}
+{{ dashboard | to_nice_json(indent=2) }}

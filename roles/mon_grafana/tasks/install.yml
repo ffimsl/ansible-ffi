@@ -1,0 +1,131 @@
+---
+- name: Create apt keyrings directory
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+# ASCII-armored Key, apt liest .asc direkt (kein gpg nötig)
+- name: Add Grafana repository key
+  get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /etc/apt/keyrings/grafana.asc
+    mode: '0644'
+
+- name: Add Grafana repository to sources list
+  apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main"
+    filename: grafana
+
+- name: Install grafana
+  apt:
+    pkg: grafana
+    state: present
+    update_cache: yes
+    cache_valid_time: 1800
+
+- name: Install grafana plugins
+  command: "grafana cli plugins install {{ item.id }} {{ item.version }}"
+  args:
+    creates: "/var/lib/grafana/plugins/{{ item.id }}"
+  loop: "{{ _mon_grafana.plugins }}"
+  loop_control:
+    label: "{{ item.id }}"
+  notify: restart grafana-server
+
+- name: Generate grafana.ini
+  template:
+    src: grafana.ini.j2
+    dest: /etc/grafana/grafana.ini
+    owner: root
+    group: grafana
+    mode: '0640'
+  no_log: true
+  notify: restart grafana-server
+
+- name: Provision datasource VictoriaMetrics
+  template:
+    src: datasource.yml.j2
+    dest: /etc/grafana/provisioning/datasources/victoriametrics.yml
+    owner: root
+    group: grafana
+    mode: '0640'
+  notify: restart grafana-server
+
+- name: Provision dashboard provider
+  template:
+    src: dashboards.yml.j2
+    dest: /etc/grafana/provisioning/dashboards/ansible.yml
+    owner: root
+    group: grafana
+    mode: '0640'
+  notify: restart grafana-server
+
+- name: Create dashboard directory
+  file:
+    path: /var/lib/grafana/dashboards
+    state: directory
+    owner: root
+    group: grafana
+    mode: '0755'
+
+# Änderungen an den Dashboard-Dateien liest Grafana selbst neu ein, kein Neustart nötig
+- name: Download dashboard Node Exporter Full
+  get_url:
+    url: "https://grafana.com/api/dashboards/1860/revisions/{{ _mon_grafana.node_exporter_full_revision }}/download"
+    dest: /var/lib/grafana/dashboards/node-exporter-full.json
+    checksum: "sha256:{{ _mon_grafana.node_exporter_full_sha256 }}"
+    owner: root
+    group: grafana
+    mode: '0644'
+
+- name: Copy dashboard BIRD
+  copy:
+    src: dashboards/bird.json
+    dest: /var/lib/grafana/dashboards/bird.json
+    owner: root
+    group: grafana
+    mode: '0644'
+
+- name: Generate dashboard Netzwerk-Map
+  template:
+    src: network-map.json.j2
+    dest: /var/lib/grafana/dashboards/network-map.json
+    owner: root
+    group: grafana
+    mode: '0644'
+
+- name: Start and enable grafana-server
+  systemd:
+    name: grafana-server
+    state: started
+    enabled: yes
+    daemon_reload: yes
+  when: not ansible_check_mode
+
+- name: Generate dashboard Netzwerk-Map (SVG)
+  template:
+    src: network-map-svg.json.j2
+    dest: /var/lib/grafana/dashboards/network-map-svg.json
+    owner: root
+    group: grafana
+    mode: '0644'
+
+# Symbole für die Netzwerk-Map, Caddy liefert sie unter /ffi-icons/ aus
+- name: Copy map icons
+  copy:
+    src: icons/
+    dest: /usr/local/share/ffi-icons/
+    owner: root
+    group: root
+    mode: '0644'
+    directory_mode: '0755'
+
+- name: Generate caddy site
+  template:
+    src: grafana.caddy.j2
+    dest: "{{ _caddy.sites_dir }}/grafana.caddy"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: reload caddy

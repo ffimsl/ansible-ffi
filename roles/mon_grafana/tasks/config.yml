@@ -1,0 +1,21 @@
+---
+- name: Merge mon_grafana config with defaults
+  set_fact:
+    _mon_grafana: "{{ mon_grafana_defaults | combine(mon_grafana | default({}), recursive=True) }}"
+  no_log: true
+
+- name: Check mon_grafana config
+  assert:
+    that:
+      - (mon_grafana | default({})) is mapping
+      - (mon_grafana | default({})).keys() | list | difference(mon_grafana_defaults.keys() | list) | length == 0
+      - _mon_grafana.admin_password | length > 0
+      - not _mon_grafana.oidc.enabled or _mon_grafana.oidc.client_secret | length > 0
+      - not _mon_grafana.smtp.enabled or (_mon_grafana.smtp.host | length > 0 and _mon_grafana.smtp.password | length > 0)
+    fail_msg: >-
+      Ungültige Konfiguration in mon_grafana.
+      Unbekannte Keys: {{ (mon_grafana | default({})).keys() | list | difference(mon_grafana_defaults.keys() | list) }}.
+      Erlaubte Keys: {{ mon_grafana_defaults.keys() | list | sort }}.
+      admin_password und (bei OIDC) oidc.client_secret kommen aus passwords.grafana in passwords.yml,
+      bei aktivem SMTP müssen smtp.host und smtp.password (passwords.grafana) gesetzt sein.
+    quiet: yes

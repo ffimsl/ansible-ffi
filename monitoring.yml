@@ -6,3 +6,4 @@
   remote_user: root
   roles:
     - { role: mon_victoriametrics, tags: "mon_victoriametrics" }
+    - { role: mon_grafana, tags: "mon_grafana" }

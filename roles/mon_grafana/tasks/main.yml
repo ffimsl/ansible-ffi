@@ -1,0 +1,5 @@
+---
+- import_tasks: config.yml
+  tags: always
+
+- import_tasks: install.yml

@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+apiVersion: 1
+
+datasources:
+  - name: VictoriaMetrics
+    uid: victoriametrics
+    type: prometheus
+    access: proxy
+    url: {{ _mon_grafana.datasource_url }}
+    isDefault: true
+    editable: false
+    jsonData:
+      # lange Abfragen (Netzwerk-Map) im Body statt in der URL
+      httpMethod: POST
+      # Grundlage für $__rate_interval
+      timeInterval: {{ _mon_grafana.datasource_scrape_interval }}

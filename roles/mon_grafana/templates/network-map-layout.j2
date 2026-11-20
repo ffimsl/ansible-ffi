@@ -1,0 +1,293 @@
+{#- Gemeinsames Layout der Netzwerk-Map (Canvas- und SVG-Dashboard), erzeugt aus den host_vars:
+    - direkte Verbindungen im Standort aus as_v6.ibgp_direct_dict (Interface pro Gegenstelle)
+    - PNI zwischen den Standorten: Interface aus as_v6.ibgp_cix_address_dict. Die Router eines Standorts laufen
+      in einem Punkt zusammen, dazwischen liegt der PNI mit der Summe je Richtung.
+    - Peering-LANs nach außen: vorhanden, wenn as_v4.<key>_local_address gesetzt ist (network_map.peering_lans)
+    Jede Verbindung besteht aus zwei Halbpfeilen, die sich in der Mitte treffen, gefärbt nach der Auslastung ihrer Richtung.
+    Der Wert steht direkt am Pfeil, mit Richtungszeichen und in derselben Farbe.
+    Das Layout hat eine feste Größe in Pixeln (W x H) und wird per "Zoom to content" auf das Panel skaliert
+    (benötigt das Feature-Flag canvasPanelPanZoom, siehe feature_toggles). panZoom bleibt aus:
+    kein Zoomen/Verschieben per Maus, die Anpassung an die Panelgröße wirkt trotzdem. -#}
+{%- set cfg = _mon_grafana.network_map -%}
+{%- set DS = {'type': 'prometheus', 'uid': '${ds}'} -%}
+{%- set icon_url = 'https://' ~ _mon_grafana.domain ~ '/ffi-icons/' -%}
+
+{#- ---------- Router und Verbindungen aus dem Inventory ---------- -#}
+{%- set routers = [] -%}
+{%- set direct = [] -%}
+{%- set site_keys = cfg.sites.keys() | list -%}
+{%- for h in groups[cfg.group] | default([]) | sort -%}
+{%-   set hv = hostvars[h] -%}
+{%-   set short = hv.hostname_short | default(h.split('.')[0]) -%}
+{%-   set sites = site_keys | select('in', hv.group_names) | list -%}
+{%-   set v4 = hv.as_v4 | default({}) -%}
+{%-   set v6 = hv.as_v6 | default({}) -%}
+{%-   set pni = (v6.ibgp_cix_address_dict | default({})).values() | map(attribute='interface') | select('defined') | unique | list -%}
+{%-   set ixs = [] -%}
+{%-   for key, ix in cfg.peering_lans.items() if (key ~ '_local_address') in v4 -%}
+{%-     set _ = ixs.append({'key': key, 'name': ix.name, 'device': ix.device, 'capacity': ix.capacity_bps | default(none)}) -%}
+{%-   endfor -%}
+{%-   set _ = routers.append({'id': short, 'host': h, 'site': sites[0] if sites else '', 'pni': pni[0] if pni else '', 'ixs': ixs}) -%}
+{%-   for peer, link in (v6.ibgp_direct_dict | default({})).items() | sort if short < peer -%}
+{%-     set _ = direct.append({'a': short, 'b': peer, 'host': h, 'device': link.interface}) -%}
+{%-   endfor -%}
+{%- endfor -%}
+{%- set used_sites = site_keys | select('in', routers | map(attribute='site') | list) | list -%}
+
+{#- ---------- Layout in Pixeln ---------- -#}
+{%- set W, H = 1600, 620 -%}
+{%- set IW, IH = 84, 60 -%}           {#- Router-Symbol -#}
+{%- set CW, CH = 110, 44 -%}          {#- Peering-LAN -#}
+{%- set VW, VH = 96, 22 -%}           {#- Wert -#}
+{%- set AW = 18 -%}                   {#- Richtungszeichen -#}
+{%- set GAP = 12 -%}                  {#- Abstand Wert ↔ Linie -#}
+{%- set PNI_Y = 300 -%}
+{%- set ROW_TOP, ROW_BOTTOM = 140, 470 -%}
+{%- set ns_rows = namespace(n=2) -%}
+{%- for s in used_sites -%}
+{%-   set ns_rows.n = [ns_rows.n, routers | selectattr('site', 'equalto', s) | list | length] | max -%}
+{%- endfor -%}
+{%- set pos = {} -%}
+{%- set joins = {} -%}
+{%- for s in used_sites -%}
+{%-   set col = loop.index0 -%}
+{%-   set side = -1 if col == 0 else 1 -%}   {#- -1 = linker Standort, 1 = rechter -#}
+{%-   set _ = joins.update({s: {'cx': 640 if col == 0 else 960, 'cy': PNI_Y,
+          'routers': routers | selectattr('site', 'equalto', s) | selectattr('pni') | list}}) -%}
+{%-   for r in routers | selectattr('site', 'equalto', s) | sort(attribute='id') -%}
+{%-     set _ = pos.update({r.id: {'cx': 420 if col == 0 else 1180, 'cy': ROW_TOP + loop.index0 * (ROW_BOTTOM - ROW_TOP) / (ns_rows.n - 1),
+            'side': side, 'row': loop.index0, 'last': loop.last}}) -%}
+{%-   endfor -%}
+{%- endfor -%}
+
+{#- ---------- PromQL ---------- -#}
+{%- macro lbl(expr, labels) -%}
+{%-   set ns = namespace(e=expr) -%}
+{%-   for k, v in labels.items() -%}
+{%-     set ns.e = 'label_replace(' ~ ns.e ~ ', "' ~ k ~ '", "' ~ v ~ '", "", "")' -%}
+{%-   endfor -%}
+{{ ns.e }}
+{%- endmacro -%}
+{%- macro bits(metric, host, device) -%}
+sum(8 * rate({{ metric }}{host=~"{{ host }}", device=~"{{ device }}"}[$__rate_interval]))
+{%- endmacro -%}
+{%- set TX, RX = 'node_network_transmit_bytes_total', 'node_network_receive_bytes_total' -%}
+{%- set traffic = [] -%}
+{%- set usage = [] -%}
+{%- set status = [] -%}
+{#- Physisches Interface unter einem VLAN (bzw. das Interface selbst): node_exporter liefert per iface_link
+    den ifindex des Eltern-Interfaces, per count_values wird daraus ein Label und per Join der Gerätename. -#}
+{%- macro parent(host, device) -%}
+(count_values by (host, device) ("ifindex", node_network_iface_id{host="{{ host }}"}) * on (host, ifindex) group_left () count_values by (host) ("ifindex", node_network_iface_link{host="{{ host }}", device="{{ device }}"}))
+{%- endmacro -%}
+{#- Auslastung des physischen Ports: Traffic aller VLANs darauf / Geschwindigkeit des Ports -#}
+{%- macro port_util(metric, host, device) -%}
+sum(8 * rate({{ metric }}{host="{{ host }}"}[$__rate_interval]) * on (host, device) group_left () {{ parent(host, device) }}) / (sum(node_network_speed_bytes{host="{{ host }}"} * on (host, device) group_left () {{ parent(host, device) }}) * 8)
+{%- endmacro -%}
+{#- Wert und Auslastung einer Richtung. cap gesetzt (Ratelimit, PNI-Kapazität): eigener Traffic / cap,
+    sonst Auslastung des physischen Ports, den sich alle VLANs teilen. -#}
+{%- macro add(name, metric, host, device, cap=none) -%}
+{%-   set _ = traffic.append(lbl(bits(metric, host, device), {'field': name})) -%}
+{%-   if cap -%}
+{%-     set _ = usage.append(lbl('(' ~ bits(metric, host, device) ~ ') / ' ~ cap, {'field': 'Auslastung ' ~ name})) -%}
+{%-   else -%}
+{%-     set _ = usage.append(lbl('(' ~ port_util(metric, host, device) ~ ')', {'field': 'Auslastung ' ~ name})) -%}
+{%-   endif -%}
+{%- endmacro -%}
+
+{#- ---------- Canvas-Bausteine ---------- -#}
+{%- set fixed = {'horizontal': 'left', 'vertical': 'top'} -%}
+{%- macro place(cx, cy, w, h) -%}
+{{ {'left': (cx - w / 2) | round(1), 'top': (cy - h / 2) | round(1), 'width': w, 'height': h} | to_json }}
+{%- endmacro -%}
+{%- set points = [] -%}
+{%- set nodes = [] -%}
+{%- set texts = [] -%}
+{%- set conns = {} -%}
+{%- set none_border = {'color': {'fixed': 'transparent'}, 'width': 0} -%}
+{#- Text; mit field = Messwert (formatiert, Farbe nach Auslastung) -#}
+{%- macro text(name, cx, cy, w, h, value, size=13, align='center', color='text', field=none) -%}
+{%-   set _ = texts.append({'name': name, 'type': 'metric-value' if field else 'text', 'constraint': fixed, 'placement': place(cx, cy, w, h) | from_json,
+        'config': {'text': {'mode': 'field', 'field': field, 'fixed': ''} if field else {'mode': 'fixed', 'fixed': value},
+                   'color': {'fixed': color, 'field': 'Auslastung ' ~ field} if field else {'fixed': color},
+                   'size': size, 'align': align, 'valign': 'middle'},
+        'background': {'color': {'fixed': 'transparent'}}, 'border': none_border}) -%}
+{%- endmacro -%}
+{%- macro arrow_text(name, cx, cy, arrow, field) -%}
+{%-   set _ = texts.append({'name': name, 'type': 'text', 'constraint': fixed, 'placement': place(cx, cy, AW, VH) | from_json,
+        'config': {'text': {'mode': 'fixed', 'fixed': arrow}, 'color': {'fixed': 'text', 'field': 'Auslastung ' ~ field},
+                   'size': 15, 'align': 'center', 'valign': 'middle'},
+        'background': {'color': {'fixed': 'transparent'}}, 'border': none_border}) -%}
+{%- endmacro -%}
+{#- unsichtbarer Punkt (Mitte einer Verbindung oder Sammelpunkt) -#}
+{%- macro point(name, cx, cy) -%}
+{%-   set _ = points.append({'name': name, 'type': 'rectangle', 'constraint': fixed, 'placement': place(cx, cy, 2, 2) | from_json,
+        'config': {'text': {'mode': 'fixed', 'fixed': ''}, 'color': {'fixed': 'transparent'}},
+        'background': {'color': {'fixed': 'transparent'}}, 'border': none_border}) -%}
+{%- endmacro -%}
+{#- Halbpfeil von (sx,sy) [Element src, Randpunkt pt] zur Mitte (mx,my), Wert daneben.
+    label: 1/-1 = Seite der Normalen (der Gegenpfeil landet bei gleichem Wert automatisch gegenüber),
+           'left'/'right' = fest links/rechts der Linie -#}
+{%- macro half(src, pt, sx, sy, mid_name, mx, my, field, label=1) -%}
+{%-   set _ = conns.setdefault(src, []).append({
+        'source': pt, 'target': {'x': 0, 'y': 0}, 'targetName': mid_name, 'path': 'straight',
+        'color': {'fixed': '#8AB8FF', 'field': 'Auslastung ' ~ field},
+        'size': {'fixed': 2, 'min': 2, 'max': 2, 'mode': 'linear'},
+        'direction': {'fixed': 'forward', 'mode': 'fixed'}}) -%}
+{%-   set dx, dy = mx - sx, my - sy -%}
+{%-   set hx = 0 if (dx | abs) < 0.414 * (dy | abs) else (1 if dx > 0 else -1) -%}
+{%-   set vy = 0 if (dy | abs) < 0.414 * (dx | abs) else (1 if dy < 0 else -1) -%}
+{%-   set arrow = {'1,0': '→', '-1,0': '←', '0,1': '↑', '0,-1': '↓', '1,1': '↗', '-1,1': '↖', '1,-1': '↘', '-1,-1': '↙'}[hx ~ ',' ~ vy] -%}
+{%-   set len = (dx * dx + dy * dy) ** 0.5 -%}
+{%-   if label in ['left', 'right'] -%}
+{%-     set nx, ny = (-1 if label == 'left' else 1), 0 -%}
+{%-   else -%}
+{%-     set nx, ny = label * dy / len, -label * dx / len -%}
+{%-   endif -%}
+{#-   Ankerpunkt: Mitte des Halbpfeils, um GAP senkrecht zur Linie versetzt -#}
+{%-   set ax, ay = sx + dx * 0.5 + nx * GAP, sy + dy * 0.5 + ny * GAP -%}
+{%-   if (nx | abs) >= 0.5 and nx > 0 -%}
+{#-     rechts der Linie: [Pfeil][Wert], linksbündig zur Linie hin -#}
+{{-     arrow_text('arrow ' ~ field, ax + AW / 2, ay, arrow, field) -}}
+{{-     text('value ' ~ field, ax + AW + VW / 2, ay, VW, VH, '', 13, 'left', 'text', field) -}}
+{%-   elif (nx | abs) >= 0.5 -%}
+{#-     links der Linie: [Wert][Pfeil], rechtsbündig zur Linie hin -#}
+{{-     arrow_text('arrow ' ~ field, ax - AW / 2, ay, arrow, field) -}}
+{{-     text('value ' ~ field, ax - AW - VW / 2, ay, VW, VH, '', 13, 'right', 'text', field) -}}
+{%-   else -%}
+{#-     ober-/unterhalb der Linie: [Pfeil][Wert] mittig -#}
+{%-     set cy = ay + (VH / 2 if ny > 0 else -VH / 2) -%}
+{{-     arrow_text('arrow ' ~ field, ax - (AW + VW) / 2 + AW / 2, cy, arrow, field) -}}
+{{-     text('value ' ~ field, ax - (AW + VW) / 2 + AW + VW / 2, cy, VW, VH, '', 13, 'left', 'text', field) -}}
+{%-   endif -%}
+{%- endmacro -%}
+
+{#- ---------- Direkte Verbindungen im Standort (senkrecht), Werte außen ---------- -#}
+{%- for l in direct -%}
+{{-   add(l.a ~ ' → ' ~ l.b, TX, l.host, l.device) -}}
+{{-   add(l.b ~ ' → ' ~ l.a, RX, l.host, l.device) -}}
+{%-   set pa, pb = pos[l.a], pos[l.b] -%}
+{%-   set m = 'mid ' ~ l.a ~ ' ' ~ l.b -%}
+{%-   set ay, by = pa.cy + IH / 2, pb.cy - IH / 2 -%}
+{%-   set my = (ay + by) / 2 -%}
+{{-   point(m, pa.cx, my) -}}
+{%-   set lside = 'left' if pa.side < 0 else 'right' -%}
+{{-   half('router ' ~ l.a, {'x': 0, 'y': -1}, pa.cx, ay, m, pa.cx, my, l.a ~ ' → ' ~ l.b, lside) -}}
+{{-   half('router ' ~ l.b, {'x': 0, 'y': 1}, pb.cx, by, m, pb.cx, my, l.b ~ ' → ' ~ l.a, lside) -}}
+{%- endfor -%}
+
+{#- ---------- Router → Sammelpunkt des Standorts → PNI ---------- -#}
+{%- for r in routers if r.pni and r.site in joins -%}
+{{-   add(r.id ~ ' → PNI', TX, r.host, r.pni) -}}
+{{-   add('PNI → ' ~ r.id, RX, r.host, r.pni) -}}
+{%-   set p, j = pos[r.id], joins[r.site] -%}
+{%-   set sx = p.cx - p.side * IW / 2 -%}
+{%-   set m = 'mid ' ~ r.id ~ ' pni' -%}
+{%-   set mx, my = (sx + j.cx) / 2, (p.cy + j.cy) / 2 -%}
+{{-   point(m, mx, my) -}}
+{#-   oberer Router: Wert vom Router außen-oben, Gegenwert innen-unten; unten gespiegelt -#}
+{%-   set lpos = (1 if p.row == 0 else -1) * (1 if p.side < 0 else -1) -%}
+{{-   half('router ' ~ r.id, {'x': -p.side, 'y': 0}, sx, p.cy, m, mx, my, r.id ~ ' → PNI', lpos) -}}
+{{-   half('join ' ~ r.site, {'x': 0, 'y': 0}, j.cx, j.cy, m, mx, my, 'PNI → ' ~ r.id, lpos) -}}
+{%- endfor -%}
+{%- for s in used_sites -%}
+{{-   point('join ' ~ s, joins[s].cx, joins[s].cy) -}}
+{%- endfor -%}
+{%- set pni_names = [] -%}
+{%- set pni_summary = [] -%}
+{%- if used_sites | length == 2 and joins[used_sites[0]].routers and joins[used_sites[1]].routers -%}
+{%-   for s in used_sites -%}
+{%-     set other = used_sites | reject('equalto', s) | first -%}
+{%-     set rs = joins[s].routers -%}
+{%-     set name = cfg.sites[s] ~ ' → ' ~ cfg.sites[other] -%}
+{%-     set _ = pni_names.append(name) -%}
+{{-     add(name, TX, rs | map(attribute='host') | join('|'), rs | map(attribute='pni') | unique | join('|'), cfg.pni_capacity_bps | string) -}}
+{%-     set _ = pni_summary.append(lbl(bits(TX, rs | map(attribute='host') | join('|'), rs | map(attribute='pni') | unique | join('|')), {'field': 'PNI ' ~ name})) -%}
+{%-   endfor -%}
+{%-   set j0, j1 = joins[used_sites[0]], joins[used_sites[1]] -%}
+{{-   point('mid pni', (j0.cx + j1.cx) / 2, PNI_Y) -}}
+{{-   half('join ' ~ used_sites[0], {'x': 0, 'y': 0}, j0.cx, j0.cy, 'mid pni', (j0.cx + j1.cx) / 2, PNI_Y, pni_names[0], 1) -}}
+{{-   half('join ' ~ used_sites[1], {'x': 0, 'y': 0}, j1.cx, j1.cy, 'mid pni', (j0.cx + j1.cx) / 2, PNI_Y, pni_names[1], 1) -}}
+{{-   text('pni title', (j0.cx + j1.cx) / 2, PNI_Y + 62, 360, 22, cfg.pni_name ~ ' ' ~ cfg.sites[used_sites[0]] ~ ' ⇄ ' ~ cfg.sites[used_sites[1]], 13, 'center', '#c7d0d9') -}}
+{%- endif -%}
+
+{#- ---------- Peering-LANs nach außen ---------- -#}
+{%- for r in routers if r.ixs -%}
+{%-   set p = pos[r.id] -%}
+{%-   set sx = p.cx + p.side * IW / 2 -%}
+{%-   set n = r.ixs | length -%}
+{%-   for ix in r.ixs -%}
+{#-     Auslastung bezogen auf capacity_bps (z.B. Ratelimit am IX-Port), sonst auf den physischen Port -#}
+{%-     set cap = (ix.capacity | string) if ix.capacity else none -%}
+{{-     add(r.id ~ ' → ' ~ ix.name, TX, r.host, ix.device, cap) -}}
+{{-     add(ix.name ~ ' → ' ~ r.id, RX, r.host, ix.device, cap) -}}
+{%-     set cy = p.cy + (loop.index0 - (n - 1) / 2) * (CH + 50) -%}
+{%-     set cx = 110 if p.side < 0 else W - 110 -%}
+{%-     set ex = cx - p.side * CW / 2 -%}
+{%-     set node = 'ix ' ~ r.id ~ ' ' ~ ix.key -%}
+{%-     set m = 'mid ' ~ node -%}
+{#-     mehrere Peering-LANs: eigener Startpunkt je Linie, beide Werte einer Linie auf ihrer Außenseite;
+        eines: Wert vom Router oben, Gegenwert unten -#}
+{%-     if n > 1 -%}
+{%-       set oy = 0.4 if loop.first else -0.4 -%}
+{%-       set lpos = (1 if loop.first else -1) * (-1 if p.side < 0 else 1) -%}
+{%-       set lpos2 = -lpos -%}
+{%-     else -%}
+{%-       set oy = 0 -%}
+{%-       set lpos = (-1 if p.last else 1) * (1 if p.side < 0 else -1) -%}
+{%-       set lpos2 = lpos -%}
+{%-     endif -%}
+{%-     set sy = p.cy - oy * IH / 2 -%}
+{%-     set mx, my = (sx + ex) / 2, (sy + cy) / 2 -%}
+{{-     point(m, mx, my) -}}
+{{-     half('router ' ~ r.id, {'x': p.side, 'y': oy}, sx, sy, m, mx, my, r.id ~ ' → ' ~ ix.name, lpos) -}}
+{%-     set _ = nodes.append({'name': node, 'type': 'rectangle', 'constraint': fixed, 'placement': place(cx, cy, CW, CH) | from_json,
+          'config': {'text': {'mode': 'fixed', 'fixed': ix.name}, 'color': {'fixed': '#ffffff'}, 'size': 14, 'align': 'center', 'valign': 'middle'},
+          'background': {'color': {'fixed': '#3d4a5c'}}, 'border': {'color': {'fixed': '#6e7f99'}, 'width': 1, 'radius': 20}}) -%}
+{{-     half(node, {'x': -p.side, 'y': 0}, ex, cy, m, mx, my, ix.name ~ ' → ' ~ r.id, lpos2) -}}
+{%-   endfor -%}
+{%- endfor -%}
+
+{#- ---------- Router-Symbole ---------- -#}
+{%- for r in routers -%}
+{%-   set p = pos[r.id] -%}
+{%-   set _ = status.append(lbl('max(bird_daemon_up{host="' ~ r.host ~ '"})', {'field': 'BIRD ' ~ r.id})) -%}
+{%-   set _ = nodes.append({'name': 'router ' ~ r.id, 'type': 'icon', 'constraint': fixed, 'placement': place(p.cx, p.cy, IW, IH) | from_json,
+        'config': {'path': {'mode': 'fixed', 'fixed': icon_url ~ 'router.svg'}, 'fill': {'fixed': '#3274d9', 'field': 'BIRD ' ~ r.id}},
+        'background': {'color': {'fixed': 'transparent'}}, 'border': none_border}) -%}
+{#-   Name über dem oberen, unter dem unteren Router (frei von der senkrechten Verbindung) -#}
+{{-   text('router label ' ~ r.id, p.cx, (p.cy - IH / 2 - 16) if p.row == 0 else (p.cy + IH / 2 + 16), 120, 24, r.id, 16) -}}
+{%- endfor -%}
+{%- for s in used_sites -%}
+{{-   text('site ' ~ s, 420 if loop.first else 1180, 30, 300, 30, cfg.sites[s], 20, 'center', '#c7d0d9') -}}
+{%- endfor -%}
+
+{#- Verbindungen an ihre Quell-Elemente hängen -#}
+{%- for e in points + nodes -%}
+{%-   set _ = e.update({'connections': conns[e.name] | default([])}) -%}
+{%- endfor -%}
+
+{#- ---------- Summen für das Panel unter der Map: je IX (alle Router mit diesem Peering-LAN) und PNI ---------- -#}
+{%- set summary = [] -%}
+{%- for key, ix in cfg.peering_lans.items() -%}
+{%-   set rs = [] -%}
+{%-   for r in routers if key in (r.ixs | map(attribute='key') | list) -%}
+{%-     set _ = rs.append(r.host) -%}
+{%-   endfor -%}
+{%-   if rs -%}
+{%-     set _ = summary.append(lbl(bits(RX, rs | join('|'), ix.device), {'field': ix.name ~ ' eingehend'})) -%}
+{%-     set _ = summary.append(lbl(bits(TX, rs | join('|'), ix.device), {'field': ix.name ~ ' ausgehend'})) -%}
+{%-   endif -%}
+{%- endfor -%}
+{%- set _ = summary.extend(pni_summary) -%}
+
+{#- ---------- Farblegende ---------- -#}
+{%- set legend = [('#8AB8FF', '< 1 %'), ('green', '1–25 %'), ('yellow', '25–50 %'), ('orange', '50–75 %'), ('red', '> 75 %')] -%}
+{{- text('legend title', 520, H - 20, 120, 22, 'Auslastung:', 13, 'right', '#c7d0d9') -}}
+{%- for c, t in legend -%}
+{{-   text('legend ' ~ t, 640 + loop.index0 * 100, H - 20, 96, 22, '■ ' ~ t, 13, 'left', c) -}}
+{%- endfor -%}
+
+{#- ---------- Farbstufen der Auslastung (Map, Legende, Panels) ---------- -#}
+{%- set thresholds = {'mode': 'absolute', 'steps': [{'color': '#8AB8FF', 'value': none}, {'color': 'green', 'value': 0.01},
+      {'color': 'yellow', 'value': 0.25}, {'color': 'orange', 'value': 0.5}, {'color': 'red', 'value': 0.75}]} -%}
