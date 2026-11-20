@@ -1,6 +1,13 @@
 ---
 # Offizielles Caddy-Repository: Debian liefert eine zu alte Version (u.a. kein "basic_auth").
 # Keyring-Pfad und Dateiname identisch zur bisherigen uffd-Rolle, damit vorhandene Hosts unverändert bleiben.
+- name: Install gnupg for repository key
+  apt:
+    pkg: gnupg
+    state: present
+    update_cache: yes
+    cache_valid_time: 1800
+
 - name: Add Caddy repository key
   shell: |
     curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
