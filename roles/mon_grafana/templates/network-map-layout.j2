@@ -1,13 +1,12 @@
-{#- Gemeinsames Layout der Netzwerk-Map (Canvas- und SVG-Dashboard), erzeugt aus den host_vars:
+{#- Layout der Netzwerk-Map, erzeugt aus den host_vars:
     - direkte Verbindungen im Standort aus as_v6.ibgp_direct_dict (Interface pro Gegenstelle)
     - PNI zwischen den Standorten: Interface aus as_v6.ibgp_cix_address_dict. Die Router eines Standorts laufen
       in einem Punkt zusammen, dazwischen liegt der PNI mit der Summe je Richtung.
     - Peering-LANs nach außen: vorhanden, wenn as_v4.<key>_local_address gesetzt ist (network_map.peering_lans)
     Jede Verbindung besteht aus zwei Halbpfeilen, die sich in der Mitte treffen, gefärbt nach der Auslastung ihrer Richtung.
     Der Wert steht direkt am Pfeil, mit Richtungszeichen und in derselben Farbe.
-    Das Layout hat eine feste Größe in Pixeln (W x H) und wird per "Zoom to content" auf das Panel skaliert
-    (benötigt das Feature-Flag canvasPanelPanZoom, siehe feature_toggles). panZoom bleibt aus:
-    kein Zoomen/Verschieben per Maus, die Anpassung an die Panelgröße wirkt trotzdem. -#}
+    Das Layout hat eine feste Größe in Pixeln (W x H), das SVG wird im Browser auf das Panel skaliert.
+    Die Elemente haben das Format von Grafana-Canvas-Elementen, network-map.json.j2 zeichnet daraus das SVG. -#}
 {%- set cfg = _mon_grafana.network_map -%}
 {%- set DS = {'type': 'prometheus', 'uid': '${ds}'} -%}
 {%- set icon_url = 'https://' ~ _mon_grafana.domain ~ '/ffi-icons/' -%}
@@ -95,7 +94,7 @@ sum(8 * rate({{ metric }}{host="{{ host }}"}[$__rate_interval]) * on (host, devi
 {%-   endif -%}
 {%- endmacro -%}
 
-{#- ---------- Canvas-Bausteine ---------- -#}
+{#- ---------- Elemente (Format wie Grafana-Canvas) ---------- -#}
 {%- set fixed = {'horizontal': 'left', 'vertical': 'top'} -%}
 {%- macro place(cx, cy, w, h) -%}
 {{ {'left': (cx - w / 2) | round(1), 'top': (cy - h / 2) | round(1), 'width': w, 'height': h} | to_json }}

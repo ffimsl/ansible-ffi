@@ -1,12 +1,12 @@
 {#- Netzwerk-Map als SVG im Panel "Business Text" (Plugin marcusolsson-dynamictext-panel).
-    Gleiches Layout wie die Canvas-Map (network-map-layout.j2): dieselben Elemente, Positionen, Farben und Abfragen.
+    Elemente, Positionen, Farben und Abfragen kommen aus network-map-layout.j2.
     Das SVG wird im Browser per afterRender-Script aus den Layout-Daten gebaut (HTML im Template würde
     sanitisiert) und skaliert wie ein Bild mit der Panelbreite. Es fängt keine Mausrad-Ereignisse ab. -#}
 {%- import 'network-map-layout.j2' as L with context -%}
 {%- set DS = L.DS -%}
 {%- set router_svg = lookup('file', role_path ~ '/files/icons/router.svg') -%}
 {%- set render_js -%}
-// Netzwerk-Map rendern: Layout von Ansible (gleich der Canvas-Map), Werte aus den Abfragen.
+// Netzwerk-Map rendern: Layout von Ansible, Werte aus den Abfragen.
 const LAYOUT = {{ (L.points + L.nodes + L.texts) | to_json }};
 const ROUTER_SVG = {{ router_svg | to_json }};
 const STEPS = {{ L.thresholds.steps | to_json }};
@@ -67,7 +67,7 @@ const markers = {};
 const marker = (color) => {
   if (!markers[color]) {
     const id = 'ffi-arrow-' + Object.keys(markers).length;
-    // wie die Pfeilspitzen im Canvas: 10x7 Linienbreiten
+    // Pfeilspitze 10x7 Linienbreiten
     const m = mk('marker', { id, markerWidth: 10, markerHeight: 7, refX: 10, refY: 3.5, orient: 'auto' }, defs);
     mk('polygon', { points: '0 0, 10 3.5, 0 7', fill: color }, m);
     markers[color] = id;
@@ -81,7 +81,7 @@ for (const e of LAYOUT) {
   box[e.name] = { x: p.left, y: p.top, w: p.width, h: p.height, cx: p.left + p.width / 2, cy: p.top + p.height / 2 };
 }
 
-// Verbindungen unter den Elementen (wie im Canvas)
+// Verbindungen unter den Elementen
 const lines = mk('g', {}, svg);
 for (const e of LAYOUT) {
   for (const c of e.connections || []) {
@@ -134,6 +134,8 @@ context.element.replaceChildren(svg);
 let host = context.element.parentElement;
 while (host && !['auto', 'scroll'].includes(getComputedStyle(host).overflowY)) host = host.parentElement;
 host = host || context.element.parentElement;
+// das SVG passt immer in den Bereich, ohne overflow:hidden blendet der Browser bei Rundungsdifferenzen einen Scrollbalken ein
+host.style.overflow = 'hidden';
 const fit = () => {
   const top = svg.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
   svg.style.height = Math.max(100, host.clientHeight - top - 4) + 'px';
@@ -145,7 +147,7 @@ return () => observer.disconnect();
 {% endset -%}
 {%- set dashboard = {
   'uid': 'network-map-svg-ffi',
-  'title': 'Netzwerk-Map AS-Router (SVG)',
+  'title': 'Netzwerk-Map AS-Router',
   'tags': ['network', 'bgp'],
   'timezone': 'browser',
   'schemaVersion': 41,

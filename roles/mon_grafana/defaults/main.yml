@@ -20,9 +20,8 @@ mon_grafana_defaults:
   plugins:
     - { id: marcusolsson-dynamictext-panel, version: "6.3.1" }   # Business Text, für die SVG-Netzwerk-Map
 
-  # Grafana-Feature-Flags, canvasPanelPanZoom wird für "Zoom to content" der Netzwerk-Map benötigt
-  feature_toggles:
-    - canvasPanelPanZoom
+  # Grafana-Feature-Flags (Namen aus [feature_toggles] der Grafana-Doku)
+  feature_toggles: []
 
   # Lokales Login-Formular abschalten (wie auf grafana.freifunk-muensterland.de),
   # der lokale Admin bleibt für die API bzw. als Notzugang nach Umschalten.

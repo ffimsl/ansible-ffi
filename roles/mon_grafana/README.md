@@ -9,16 +9,19 @@ Provisioniert werden:
 - Ordner **Monitoring** mit den Dashboards
   - **Node Exporter Full** (grafana.com, ID 1860), feste Revision mit SHA256-Prüfsumme
   - **BIRD** (`files/dashboards/bird.json`): BGP-Sessions, Prefixe, Updates, RPKI, BFD
-  - **Netzwerk-Map AS-Router** (`templates/network-map.json.j2`): Router, Verbindungen und Traffic als Node-Graph, dazu Auslastung und Traffic-Verlauf je Verbindung
+  - **Netzwerk-Map AS-Router** (`templates/network-map.json.j2`): Traffic an den Austauschpunkten, darunter Router, Verbindungen und Traffic als SVG (Panel "Business Text", Plugin marcusolsson-dynamictext-panel)
 
 Die Dashboards sind schreibgeschützt, Änderungen gehören ins Repo. Grafana liest geänderte Dateien selbst neu ein.
 
 ## Netzwerk-Map
 Die Map wird beim Rollout aus den host_vars der Router in `network_map.group` (Standard `asrouter`) erzeugt:
-- direkte Verbindungen aus `as_v6.ibgp_direct_dict` (Interface pro Gegenstelle), jede nur einmal
-- CIX-Xconnect aus dem Interface in `as_v6.ibgp_cix_address_dict`
+- direkte Verbindungen im Standort aus `as_v6.ibgp_direct_dict` (Interface pro Gegenstelle), jede nur einmal
+- PNI zwischen den Standorten aus dem Interface in `as_v6.ibgp_cix_address_dict`. Die Router eines Standorts laufen in einem Punkt zusammen, in der Mitte steht der PNI (`network_map.pni_name`) mit der Summe je Richtung.
+- Peering-LANs nach außen, wenn `as_v4.<key>_local_address` gesetzt ist (`network_map.peering_lans`, neue IXe dort ergänzen)
 
-Der Traffic wird mit node_exporter auf der Seite des alphabetisch kleineren Routers gemessen. Das CIX-Xconnect ist ein gemeinsames VLAN aller Router und erscheint deshalb als eigener Knoten. Dort lässt sich der Traffic nicht pro Router-Paar aufteilen. Neue Router oder geänderte Interfaces erscheinen nach dem nächsten Rollout von selbst in der Map. `network_map.sites` ordnet Inventory-Gruppen den Standortnamen zu.
+Jede Verbindung besteht aus zwei Pfeilen, einer je Richtung, mit dem Traffic daneben. Die Farbe zeigt die Auslastung des physischen Ports darunter, den sich alle VLANs teilen. Bei einem Ratelimit (`capacity_bps`, z.B. BCIX 2 Gbit/s) und beim PNI (`pni_capacity_bps`) gilt stattdessen diese Kapazität. Router-Symbol rot = BIRD läuft nicht. `network_map.sites` ordnet Inventory-Gruppen den Standortnamen zu.
+
+Das SVG baut ein Script im Panel "Business Text" im Browser aus dem von Ansible erzeugten Layout. Es hat eine feste Größe und wird wie ein Bild auf das Panel skaliert.
 
 ## Login per uffd (OIDC)
 Die Einstellungen entsprechen grafana.freifunk-muensterland.de, der uffd-Client `grafana` wird mitbenutzt. In uffd muss beim Client zusätzlich diese Redirect-URI eingetragen sein:
