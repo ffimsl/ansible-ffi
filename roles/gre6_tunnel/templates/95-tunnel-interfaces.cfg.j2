@@ -11,6 +11,7 @@ iface gre-{{ peer }}
 	mtu 1400
 	address {{ as_v4.gre_tunnel_transfer_network | ansible.utils.ipsubnet(31, as_tunnel_endpoints[community]["peers"][peer]["peer_id"]) }}
 	address {{ as_v6.gre_tunnel_transfer_network | ansible.utils.ipsubnet(127, as_tunnel_endpoints[community]["peers"][peer]["peer_id"]) }}
+	post-up ip link set dev $IFACE type ip6gre encaplimit none
 {% endfor %}
 
 
