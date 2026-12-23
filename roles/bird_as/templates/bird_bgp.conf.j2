@@ -35,6 +35,7 @@ template bgp default_ebgp_downstreams {
         local as {{ as_number }};
         direct;
         allow bgp_local_pref;
+        bfd graceful;
         ipv4 {
                 next hop self;
                 import none;
