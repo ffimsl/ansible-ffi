@@ -34,7 +34,7 @@
   ansible.builtin.command: install -m 0644 -o root -g root /dev/null /etc/bird/bird_no_ansible.conf
   args:
     creates: /etc/bird/bird_no_ansible.conf
-  register: bird_config
+  register: bird_no_ansible_config
 
 - name: bird Config Check
   ansible.builtin.command:
