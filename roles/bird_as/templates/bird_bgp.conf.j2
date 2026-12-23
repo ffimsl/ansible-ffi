@@ -3,7 +3,9 @@ template bgp default_ibgp_v4 {
         local as {{ as_number }};
         direct;
         bfd graceful;
+{% if as_ibgp_rr_client | default(true) %}
         rr client;
+{% endif %}
         ipv4 {
                 next hop self;
                 import filter internal_in;
@@ -15,7 +17,9 @@ template bgp default_ibgp_v6 {
         local as {{ as_number }};
         direct;
         bfd graceful;
+{% if as_ibgp_rr_client | default(true) %}
         rr client;
+{% endif %}
         ipv6 {
                 next hop self;
                 import filter internal_in;
@@ -104,6 +108,7 @@ protocol bgp ibgp_direct_xcon_{{ ibgp_partner|replace('-','_') }}_v6 from defaul
 
 
 #iBGP Downstreams
+{% if as_tunnel_endpoints_enabled | default(true) %}
 {% for community in as_tunnel_endpoints %}
 #{{ community }}
 {% for peer in as_tunnel_endpoints[community]["peers"] %}
@@ -144,6 +149,7 @@ protocol bgp ebgp_downstream_tun_{{ peer|replace('-','_') }}_v6 from default_ebg
 {% endfor %}
 
 {% endfor %}
+{% endif %}
 
 # eBGP
 # IXPs

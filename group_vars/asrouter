@@ -9,6 +9,10 @@ as_prefix:
   v4: 
     - "217.70.1.0/24"
 
+# false = keine GRE-Tunnel/eBGP-Sessions zu den Gateways aus as_tunnel_endpoints
+# (z.B. fuer temporaere AS-Router wie 40c3, die nur iBGP zu den AS-Routern sprechen)
+as_tunnel_endpoints_enabled: true
+
 as_tunnel_endpoints:
   "Freifunk Muensterland":
     id: 1

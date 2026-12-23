@@ -24,6 +24,10 @@ as_v4:
     "ber-a":
       source: "10.254.2.2"
       address: "10.254.2.1"
+    "40c3":   # temporaer, nach dem Event entfernen
+      source: "10.254.40.6"
+      address: "10.254.40.7"
+      interface: "ibgp-40c3"
 
   cix_local_address: "185.1.74.57"
   ebgp_cix:
@@ -120,6 +124,10 @@ as_v6:
       source: "fe80::2"
       address: "fe80::1"
       interface: "eno1"
+    "40c3":   # temporaer, nach dem Event entfernen
+      source: "fe80::40c3:6"
+      address: "fe80::40c3:7"
+      interface: "ibgp-40c3"
 
   cix_local_address: "2001:7f8:a5::20:9894:3"
   ebgp_cix:
@@ -212,3 +220,13 @@ as_v6:
       source: "2a14:440:1200::1"
       address: "2a02:1799:9::151 port 1179"
       as: "209894"
+
+
+# GRE6-Tunnel fuer iBGP zu AS-Routern ohne Direktverbindung
+as_ibgp_gre_tunnels:
+  "40c3":   # temporaer, nach dem Event entfernen
+    local: "2a14:440:1200::1"
+    remote: "2a14:440:1:1:96c6:91ff:fe16:5ac6"   # = as_v6.tunnel_source von 40c3, vorlaeufig
+    address_v4: "10.254.40.6/31"
+    address_v6: "fe80::40c3:6/64"
+    mtu: 1280

@@ -1,3 +1,4 @@
+{% if as_tunnel_endpoints_enabled | default(true) %}
 {% for community in as_tunnel_endpoints %}
 #{{ community }}
 {% for peer in as_tunnel_endpoints[community]["peers"] %}
@@ -14,5 +15,23 @@ iface gre-{{ peer }}
 	post-up ip link set dev $IFACE type ip6gre encaplimit none
 {% endfor %}
 
+
+{% endfor %}
+{% endif %}
+{% for name, t in (as_ibgp_gre_tunnels | default({})).items() %}
+# iBGP-Tunnel zu {{ name }}
+auto ibgp-{{ name }}
+iface ibgp-{{ name }}
+	tunnel-mode ip6gre
+	tunnel-endpoint {{ t.remote }}
+	tunnel-local {{ t.local }}
+	tunnel-ttl 255
+{% if t.dev is defined %}
+	tunnel-dev {{ t.dev }}
+{% endif %}
+	mtu {{ t.mtu | default(1400) }}
+	address {{ t.address_v4 }}
+	address {{ t.address_v6 }}
+	post-up ip link set dev $IFACE type ip6gre encaplimit none
 
 {% endfor %}
