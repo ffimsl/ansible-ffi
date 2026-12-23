@@ -2,7 +2,9 @@
 template bgp default_ibgp_v4 {
         local as {{ as_number }};
         direct;
+{% if as_ibgp_bfd | default(true) %}
         bfd graceful;
+{% endif %}
 {% if as_ibgp_rr_client | default(true) %}
         rr client;
 {% endif %}
@@ -16,7 +18,9 @@ template bgp default_ibgp_v4 {
 template bgp default_ibgp_v6 {
         local as {{ as_number }};
         direct;
+{% if as_ibgp_bfd | default(true) %}
         bfd graceful;
+{% endif %}
 {% if as_ibgp_rr_client | default(true) %}
         rr client;
 {% endif %}

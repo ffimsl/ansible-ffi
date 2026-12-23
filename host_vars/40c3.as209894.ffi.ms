@@ -20,6 +20,9 @@ as_tunnel_endpoints_enabled: false
 # 40c3 ist kein Route-Reflector: iBGP-Routen nicht zwischen den AS-Routern spiegeln
 as_ibgp_rr_client: false
 
+# Kein BFD auf den iBGP-Tunneln: RTT ueber das Underlay teils > 500 ms (BFD-Timeout)
+as_ibgp_bfd: false
+
 
 as_v4:
   router_prefsrc: "217.70.1.193"
@@ -75,6 +78,8 @@ as_ibgp_gre_tunnels:
     address_v6: "fe80::40c3:1/64"
     mtu: 1280
     dev: "vrf-hoster"
+    peer_v6: "fe80::40c3:0"
+    advmss: 1100   # IPv6 kann nicht unter 1280 PMTU, Underlay schafft nur 1280
   "fra-b":
     local: "{{ as_v6.tunnel_source }}"
     remote: "2a14:440:2200::1"
@@ -82,6 +87,8 @@ as_ibgp_gre_tunnels:
     address_v6: "fe80::40c3:3/64"
     mtu: 1280
     dev: "vrf-hoster"
+    peer_v6: "fe80::40c3:2"
+    advmss: 1100   # IPv6 kann nicht unter 1280 PMTU, Underlay schafft nur 1280
   "ber-a":
     local: "{{ as_v6.tunnel_source }}"
     remote: "2a14:440:1100::1"
@@ -89,6 +96,8 @@ as_ibgp_gre_tunnels:
     address_v6: "fe80::40c3:5/64"
     mtu: 1280
     dev: "vrf-hoster"
+    peer_v6: "fe80::40c3:4"
+    advmss: 1100   # IPv6 kann nicht unter 1280 PMTU, Underlay schafft nur 1280
   "ber-b":
     local: "{{ as_v6.tunnel_source }}"
     remote: "2a14:440:1200::1"
@@ -96,3 +105,5 @@ as_ibgp_gre_tunnels:
     address_v6: "fe80::40c3:7/64"
     mtu: 1280
     dev: "vrf-hoster"
+    peer_v6: "fe80::40c3:6"
+    advmss: 1100   # IPv6 kann nicht unter 1280 PMTU, Underlay schafft nur 1280

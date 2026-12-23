@@ -33,5 +33,8 @@ iface ibgp-{{ name }}
 	address {{ t.address_v4 }}
 	address {{ t.address_v6 }}
 	post-up ip link set dev $IFACE type ip6gre encaplimit none
+{% if t.advmss is defined and t.peer_v6 is defined %}
+	post-up ip -6 route replace {{ t.peer_v6 }}/128 dev $IFACE advmss {{ t.advmss }}
+{% endif %}
 
 {% endfor %}
